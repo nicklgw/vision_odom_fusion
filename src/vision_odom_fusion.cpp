@@ -135,7 +135,7 @@ void VisionOdomFusion::distance_motion_callback(const std::shared_ptr<DistanceMo
 		aimY_ = startY_ + deltaX * sin(startR_) + deltaY * cos(startR_);
 		aimR_ = startR_ + deltaR;
 		
-		distance_motion_accepted_ = msg;
+		distance_accepted_ = msg;
 		fusion_run_ = true;
 	}
 	
@@ -146,7 +146,7 @@ void VisionOdomFusion::motion_distance_state_callback(const std::shared_ptr<Dist
 	printf("DistanceMotionState id: %d, status: %d, remainx: %f, remainy: %f, remainr: %f \n", 
 		msg->id(), msg->status(), msg->remainx(), msg->remainy(), msg->remainr());
 	
-	if ((msg->id() == distance_motion_accepted_->id())
+	if ((msg->id() == distance_accepted_->id())
 	&& (msg->status()==2 || msg->status()==4 || msg->status()==5)) //  0 未定义, 1 已接受, 2 已拒绝, 3 执行中, 4 成功, 5 失败
 	{
 		fusion_run_ = false; // 定距移动结束了，不用在融合计算了

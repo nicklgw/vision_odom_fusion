@@ -19,9 +19,9 @@
 
 #define MAIN_LOOP_RATE_HZ 					(20)
 
-// 左前方相机
-#define WW_LF 									(0.208)
-#define LL_LF 									(0.329)
+// 左前方相机在车体中心的位置
+#define WW_LF 								(0.208)
+#define LL_LF 								(0.329)
 
 
 class VisionOdomFusion 
@@ -67,7 +67,7 @@ class VisionOdomFusion
 	double aimX_, aimY_, aimR_;
 	std::mutex start_aim_mutex_;
 	
-	std::shared_ptr<DistanceMotion> distance_motion_accepted_;
+	std::shared_ptr<DistanceMotion> distance_accepted_;
 	bool fusion_run_;
 };
 
