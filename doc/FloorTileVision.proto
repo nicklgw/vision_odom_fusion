@@ -1,0 +1,28 @@
+syntax = "proto3";
+import "Header.proto";
+
+// topic名称:visionCallRequest
+message visionCall
+{                          
+     uint32 msgId=1;                        //message id ，每次递增1，结果返回时与此值一致
+     bool RtoL=2;                         	//0:从左往右 1：从右往左
+     string word=3;                         //保留字段
+}
+
+// topic名称:visionAnswerResponse
+message visionAnswer
+{
+     bros.std_msgs.Header header=1;                                                            
+     uint32 msgId = 2;              //与visionCall的msgId一致 
+     double offset_x = 3;           // x方向偏差，单位:mm
+     double offset_y = 4;           // y方向偏差，单位:mm
+     double angle = 5;              // 角度偏差，单位:度
+     uint32 status=6;               //0.正常 1.失败 4.相机异常 other.视觉内部系统异常，需要结合日志分析
+     string word=7;                 //保留字段
+}
+// topic名称:visionCallType
+message visionChassisType{
+     int32 visionType=1; //0 :zhuanbian  1:xian
+     int32 visionYDirection = 2;  //0：关闭 1：打开
+     int32 waitUse=3;
+}

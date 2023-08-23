@@ -54,7 +54,14 @@ void VisionOdomFusion::init(void)
 
 void VisionOdomFusion::publish_vision_request()
 {
+	static int msg_id = 100;
 	
+	auto msg = std::make_shared<visionCall>();
+	msg->set_msgid(msg_id++);
+	msg->set_rtol(0);
+	msg->set_word("");
+	
+	vision_request_pub_->Publish(msg);
 }
 
 void VisionOdomFusion::odom_callback(const std::shared_ptr<bros::nav_msgs::Odometry>& msg)
@@ -93,7 +100,7 @@ void VisionOdomFusion::odom_vision_callback(const std::shared_ptr<const bros::na
 	// 收到视觉偏差值
 	double deltaY = vision->offset_y() / 1000.0;
 	double deltaR = vision->angle() * M_PI / 180.0;
-	deltaY = deltaY + WW * sin(deltaR); // 将视觉反馈偏差,转换到车体Y轴上
+	deltaY = deltaY + WW_LF * sin(deltaR); // 将视觉反馈偏差,转换到车体Y轴上
 	
 	// 当前点
 	double curX = odom->pose().pose().position().x();
@@ -115,20 +122,27 @@ void VisionOdomFusion::odom_vision_callback(const std::shared_ptr<const bros::na
 		
 	double odomR = normlizeAngle(normlizeAngle(startR)-normlizeAngle(deltaR));
 	
-	deltaY = TwistDeltaToCenter(deltaY, deltaR, LL);
+	deltaY = TwistDeltaToCenter(deltaY, deltaR, LL_LF);
 	
 	double odomX = odomX1 + deltaY * sin(startR);
 	double odomY = odomY1 + deltaY * cos(startR);
 	
 	// 发布融合后的里程计值
 	{
+		static uint32_t header_seq = 1;
+		
 		auto msg = std::make_shared<Msg_FollowLine>();
-		// header
+		
+		auto header = msg->mutable_header();
+		header->set_seq(header_seq++);
+		header->set_stamp(brclcpp::Time::Now().ToNanosecond());		
+		header->set_frame_id("odom");
+		
 		msg->set_is_use_ext_pose(true);
 		msg->set_deltax(odomX);
 		msg->set_deltay(odomY);
 		msg->set_deltar(odomR);
-		follow_line_pub_->Publish(msg);	
+		follow_line_pub_->Publish(msg);
 	}
 }
 

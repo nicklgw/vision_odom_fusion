@@ -18,8 +18,10 @@
 
 #define MAIN_LOOP_RATE_HZ 					(20)
 
-#define WW 									(0.375)
-#define LL 									(0.365)
+// 左前方相机
+#define WW_LF 									(0.208)
+#define LL_LF 									(0.329)
+
 
 class VisionOdomFusion 
 {
