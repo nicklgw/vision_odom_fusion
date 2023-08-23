@@ -12,8 +12,8 @@
 
 #define SUB_TOPIC_ODOM                     	"/odom"						// 轮式里程计
 #define PUB_TOPIC_FOLLOW_LINE				"/FollowLine"
-#define SUB_TOPIC_VISION_REQUEST			"/visionCallRequest"
-#define PUB_TOPIC_VISION_RESPONSE			"/visionAnswerResponse"
+#define PUB_TOPIC_VISION_REQUEST			"/visionCallRequest"
+#define SUB_TOPIC_VISION_RESPONSE			"/visionAnswerResponse"
 #define SUB_TOPIC_MOTION_DISTANCE			"/motion_distance"
 #define SUB_TOPIC_MOTION_DISTANCE_STATE		"/motion_distance_state"
 

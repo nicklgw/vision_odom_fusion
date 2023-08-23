@@ -42,11 +42,15 @@ VisionOdomFusion::VisionOdomFusion(const std::shared_ptr<brclcpp::Node> &nh)
 
 void VisionOdomFusion::init(void)
 {
+	odom_sub_ = nh_->CreateSubscriber<bros::nav_msgs::Odometry>(SUB_TOPIC_ODOM, 10, std::bind(&VisionOdomFusion::odom_callback, this, std::placeholders::_1));
+	
 	follow_line_pub_ = nh_->CreatePublisher<Msg_FollowLine>(PUB_TOPIC_FOLLOW_LINE, 10);
 	
-	vision_request_pub_ = nh_->CreatePublisher<visionCall>(SUB_TOPIC_VISION_REQUEST, 10);
+	vision_request_pub_ = nh_->CreatePublisher<visionCall>(PUB_TOPIC_VISION_REQUEST, 10);
 	
-	vision_response_sub_ = nh_->CreateSubscriber<visionAnswer>(PUB_TOPIC_VISION_RESPONSE, 10, std::bind(&VisionOdomFusion::vision_callback, this, std::placeholders::_1));
+	brclcpp::QoS qos(1);
+	qos.GetQosProfile().m_durability = brdds::DURABILITY_POLICY_VOLATILE;
+	vision_response_sub_ = nh_->CreateSubscriber<visionAnswer>(SUB_TOPIC_VISION_RESPONSE, qos, std::bind(&VisionOdomFusion::vision_callback, this, std::placeholders::_1));
 	
 	distance_motion_sub_ = nh_->CreateSubscriber<DistanceMotion>(SUB_TOPIC_MOTION_DISTANCE, 10, std::bind(&VisionOdomFusion::distance_motion_callback, this, std::placeholders::_1));
 	
@@ -55,6 +59,8 @@ void VisionOdomFusion::init(void)
 
 void VisionOdomFusion::publish_vision_request()
 {
+	printf("publish_vision_request \n");
+	
 	static int msg_id = 100;
 	
 	auto msg = std::make_shared<visionCall>();
@@ -98,11 +104,13 @@ void VisionOdomFusion::odom_callback(const std::shared_ptr<bros::nav_msgs::Odome
 
 void VisionOdomFusion::vision_callback(const std::shared_ptr<visionAnswer>& msg)
 {
+	printf("vision_callback \n"); 
+	
 	std::lock_guard<std::mutex> lockGuard(vision_mutex_);
 	vision_ = msg;
 	
-	printf("vision_callback msgId: %d, offset_x: %f, offset_y: %f, angle: %f, status: %d, word: %s \n", 
-		vision_->msgid(), vision_->offset_x(), vision_->offset_y(), vision_->angle(), vision_->status(), vision_->word().c_str());	
+//	printf("vision_callback msgId: %d, offset_x: %f, offset_y: %f, angle: %f, status: %d, word: %s \n", 
+//		vision_->msgid(), vision_->offset_x(), vision_->offset_y(), vision_->angle(), vision_->status(), vision_->word().c_str());	
 }
 
 void VisionOdomFusion::distance_motion_callback(const std::shared_ptr<DistanceMotion>& msg)
@@ -155,6 +163,8 @@ void VisionOdomFusion::motion_distance_state_callback(const std::shared_ptr<Dist
 
 void VisionOdomFusion::compute_fusion()
 {
+	printf("compute_fusion \n");
+	
 	if(!fusion_run_) // 不需要融合的情况
 		return;
 	
