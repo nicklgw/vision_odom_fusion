@@ -18,10 +18,10 @@ static inline double normlizeAngle(double theta)
 
 static inline double TwistDeltaToCenter(double DeltaY, double DeltaR, double L)
 {
-	if(DeltaR == 0)
+	if (DeltaR == 0)
 		return DeltaY;
 	
-	double newDeltaY = DeltaY+L * cos(DeltaR)-L;
+	double newDeltaY = DeltaY + L * cos(DeltaR) - L;
 	
 	return newDeltaY;
 }
@@ -30,12 +30,14 @@ VisionOdomFusion::VisionOdomFusion(const std::shared_ptr<brclcpp::Node> &nh)
 {
 	nh_ = nh;
 	
-	startX = 0;
-	startY = 0; 
-	startR = 0;
-	aimX = 0; 
-	aimY = 0; 
-	aimR = 0;
+	startX_= 0;
+	startY_= 0; 
+	startR_= 0;
+	aimX_= 0; 
+	aimY_= 0; 
+	aimR_= 0;
+	
+	fusion_run_= false;
 }
 
 void VisionOdomFusion::init(void)
@@ -44,12 +46,11 @@ void VisionOdomFusion::init(void)
 	
 	vision_request_pub_ = nh_->CreatePublisher<visionCall>(SUB_TOPIC_VISION_REQUEST, 10);
 	
+	vision_response_sub_ = nh_->CreateSubscriber<visionAnswer>(PUB_TOPIC_VISION_RESPONSE, 10, std::bind(&VisionOdomFusion::vision_callback, this, std::placeholders::_1));
+	
 	distance_motion_sub_ = nh_->CreateSubscriber<DistanceMotion>(SUB_TOPIC_MOTION_DISTANCE, 10, std::bind(&VisionOdomFusion::distance_motion_callback, this, std::placeholders::_1));
 	
-	static message_filters::Subscriber<bros::nav_msgs::Odometry> odom_sub(nh_, SUB_TOPIC_ODOM);
-	static message_filters::Subscriber<visionAnswer> vision_response_sub(nh_, PUB_TOPIC_VISION_RESPONSE);
-	static message_filters::TimeSynchronizer<bros::nav_msgs::Odometry, visionAnswer> sync(odom_sub, vision_response_sub, 10);
-	sync.registerCallback(std::bind(&VisionOdomFusion::odom_vision_callback, this, std::placeholders::_1, std::placeholders::_2));
+	distance_motion_state_sub_ = nh_->CreateSubscriber<DistanceMotionState>(SUB_TOPIC_MOTION_DISTANCE_STATE, 10, std::bind(&VisionOdomFusion::motion_distance_state_callback, this, std::placeholders::_1));	
 }
 
 void VisionOdomFusion::publish_vision_request()
@@ -58,50 +59,131 @@ void VisionOdomFusion::publish_vision_request()
 	
 	auto msg = std::make_shared<visionCall>();
 	msg->set_msgid(msg_id++);
-	msg->set_rtol(0);
+	msg->set_rtol(1);
 	msg->set_word("");
 	
 	vision_request_pub_->Publish(msg);
+}
+
+void VisionOdomFusion::publish_follow_line(double odomX, double odomY, double odomR)
+{
+	static uint32_t header_seq = 10;
+	
+	auto msg = std::make_shared<Msg_FollowLine>();
+	
+	auto header = msg->mutable_header();
+	header->set_seq(header_seq++);
+	header->set_stamp(brclcpp::Time::Now().ToNanosecond());		
+	header->set_frame_id("odom");
+	
+	msg->set_is_use_ext_pose(true);
+	msg->set_deltax(odomX);
+	msg->set_deltay(odomY);
+	msg->set_deltar(odomR);
+	follow_line_pub_->Publish(msg);
+	
+	printf("publish_follow_line odom X: %f, Y: %f, R: %f \n", odomX, odomY, odomR);
 }
 
 void VisionOdomFusion::odom_callback(const std::shared_ptr<bros::nav_msgs::Odometry>& msg)
 {
 	std::lock_guard<std::mutex> lockGuard(odom_mutex_);
 	odom_ = msg;
+	
+	printf("odom_callback X: %f, Y: %f, R: %f \n", 
+		odom_->pose().pose().position().x(), 
+		odom_->pose().pose().position().y(), 
+		getYaw(odom_->pose().pose().orientation()));
+}
+
+void VisionOdomFusion::vision_callback(const std::shared_ptr<visionAnswer>& msg)
+{
+	std::lock_guard<std::mutex> lockGuard(vision_mutex_);
+	vision_ = msg;
+	
+	printf("vision_callback msgId: %d, offset_x: %f, offset_y: %f, angle: %f, status: %d, word: %s \n", 
+		vision_->msgid(), vision_->offset_x(), vision_->offset_y(), vision_->angle(), vision_->status(), vision_->word().c_str());	
 }
 
 void VisionOdomFusion::distance_motion_callback(const std::shared_ptr<DistanceMotion>& msg)
 {
-	std::lock_guard<std::mutex> lockGuard(distance_motion_mutex_);
-	distance_motion_ = msg;
-	
 	printf("DistanceMotion id: %d, s: %d, x: %f, y: %f, r: %f \n", 
 		msg->id(), msg->s(), msg->x(), msg->y(), msg->r());
 	
-	// 获取里程计当前值作为起点
+	// 计算起点终点 start aim
+	if (msg->s() == 1) // 0 未定义, 1 开始, 2 取消, 3 暂停, 4 恢复
+	{
+		std::shared_ptr<bros::nav_msgs::Odometry> odom;
+		{
+			std::lock_guard<std::mutex> lockGuard(odom_mutex_);
+			odom = odom_;
+		}
+		
+		std::lock_guard<std::mutex> lockGuard(start_aim_mutex_);
+		
+		double deltaX = msg->x() / 1000.0;
+		double deltaY = msg->y() / 1000.0;
+		double deltaR = msg->r() * M_PI / 180.0;
+		
+		// 获取里程计当前值作为起点
+		startX_ = odom->pose().pose().position().x();
+		startY_ = odom->pose().pose().position().y();
+		startR_ = getYaw(odom->pose().pose().orientation());
+		
+		// 计算终点，在odom坐标系下
+		aimX_ = startX_ + deltaY * cos(startR_) - deltaY * sin(startR_);
+		aimY_ = startY_ + deltaX * sin(startR_) + deltaY * cos(startR_);
+		aimR_ = startR_ + deltaR;
+		
+		distance_motion_accepted_ = msg;
+		fusion_run_ = true;
+	}
+	
+}
+
+void VisionOdomFusion::motion_distance_state_callback(const std::shared_ptr<DistanceMotionState>& msg)
+{
+	printf("DistanceMotionState id: %d, status: %d, remainx: %f, remainy: %f, remainr: %f \n", 
+		msg->id(), msg->status(), msg->remainx(), msg->remainy(), msg->remainr());
+	
+	if ((msg->id() == distance_motion_accepted_->id())
+	&& (msg->status()==2 || msg->status()==4 || msg->status()==5)) //  0 未定义, 1 已接受, 2 已拒绝, 3 执行中, 4 成功, 5 失败
+	{
+		fusion_run_ = false; // 定距移动结束了，不用在融合计算了
+	}
+}
+
+void VisionOdomFusion::compute_fusion()
+{
+	if(!fusion_run_) // 不需要融合的情况
+		return;
+	
+	// 获取里程计数据
 	std::shared_ptr<bros::nav_msgs::Odometry> odom;
 	{
 		std::lock_guard<std::mutex> lockGuard(odom_mutex_);
 		odom = odom_;
 	}
 	
-	double deltaX = distance_motion_->x() / 1000.0;
-	double deltaY = distance_motion_->y() / 1000.0;
-	double deltaR = distance_motion_->r() * M_PI / 180.0;
+	// 获取视觉偏差数据
+	std::shared_ptr<visionAnswer> vision;
+	{
+		std::lock_guard<std::mutex> lockGuard(vision_mutex_);
+		vision = vision_;		
+	}
 	
-	startX = odom->pose().pose().position().x();
-	startY = odom->pose().pose().position().y();
-	startR = getYaw(odom->pose().pose().orientation());
+	// 获取起点终点数据
+	double startX = 0.0, startY = 0.0, startR = 0.0;
+	double aimX = 0.0, aimY = 0.0, aimR = 0.0;
+	{
+		std::lock_guard<std::mutex> lockGuard(start_aim_mutex_);
+		
+		startX = startX_; startY = startY_; startR = startR_;		
+		aimX = aimX_; aimY = aimY_; aimR = aimR_; 
+	}
 	
-	aimX = startX + deltaY * cos(startR) - deltaY * sin(startR);
-	aimY = startY + deltaX * sin(startR) + deltaY * cos(startR);
-	aimR = startR + deltaR;	
-}
-
-void VisionOdomFusion::odom_vision_callback(const std::shared_ptr<const bros::nav_msgs::Odometry>& odom, const std::shared_ptr<const visionAnswer>& vision)
-{
-	printf("vision msgId: %d, offset_x: %f, offset_y: %f, angle: %f, status: %d, word: %s \n", 
-		vision->msgid(), vision->offset_x(), vision->offset_y(), vision->angle(), vision->status(), vision->word().c_str());
+	//////////////////////////////////////////////////////////////////////////////
+	//////////////////////////////////////////////////////////////////////////////
 	
 	// 收到视觉偏差值
 	double deltaY = vision->offset_y() / 1000.0;
@@ -113,46 +195,26 @@ void VisionOdomFusion::odom_vision_callback(const std::shared_ptr<const bros::na
 	double curY = odom->pose().pose().position().y();	
 	double curR = getYaw(odom->pose().pose().orientation());
 	
-	printf("odom X: %f, Y: %f, R: %f \n",curX, curY, curR);
-	
-	double A = curX - startX;
-	double B = curY - startY;
-	double C = aimX - startX;
-	double D = aimY - startY;
+	double A = curX - startX_;
+	double B = curY - startY_;
+	double C = aimX_- startX_;
+	double D = aimY_- startY_;
 	
 	double K = (A * C + B * D) / (C * C + D * D);  //这个比例系数K 应也要做一定的限制 区间为[0 1]
 	
 	double AC = K * hypot(fabs(C), fabs(D));
 	
 	// 车体当前位置的在AB线上的 投影点C(odomX1,odomY1, curR)
-	double odomX1 = startX + AC * cos(startR);
-	double odomY1 = startY + AC * sin(startR);
-		
-	double odomR = normlizeAngle(normlizeAngle(startR)-normlizeAngle(deltaR));
+	double odomX1 = startX_+ AC * cos(startR_);
+	double odomY1 = startY_+ AC * sin(startR_);
+	
+	double odomR = normlizeAngle(normlizeAngle(startR_)-normlizeAngle(deltaR));
 	
 	deltaY = TwistDeltaToCenter(deltaY, deltaR, LL_LF);
 	
-	double odomX = odomX1 + deltaY * sin(startR);
-	double odomY = odomY1 + deltaY * cos(startR);
+	double odomX = odomX1 + deltaY * sin(startR_);
+	double odomY = odomY1 + deltaY * cos(startR_);
 	
-	// 发布融合后的里程计值
-	{
-		static uint32_t header_seq = 1;
-		
-		auto msg = std::make_shared<Msg_FollowLine>();
-		
-		auto header = msg->mutable_header();
-		header->set_seq(header_seq++);
-		header->set_stamp(brclcpp::Time::Now().ToNanosecond());		
-		header->set_frame_id("odom");
-		
-		msg->set_is_use_ext_pose(true);
-		msg->set_deltax(odomX);
-		msg->set_deltay(odomY);
-		msg->set_deltar(odomR);
-		follow_line_pub_->Publish(msg);
-		
-		printf("vision_odom_fusion odom X: %f, Y: %f, R: %f \n", odomX, odomY, odomR);
-	}
+	publish_follow_line(odomX, odomY, odomR);
 }
 
