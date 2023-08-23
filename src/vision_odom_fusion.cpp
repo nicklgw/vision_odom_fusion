@@ -75,6 +75,9 @@ void VisionOdomFusion::distance_motion_callback(const std::shared_ptr<DistanceMo
 	std::lock_guard<std::mutex> lockGuard(distance_motion_mutex_);
 	distance_motion_ = msg;
 	
+	printf("DistanceMotion id: %d, s: %d, x: %f, y: %f, r: %f \n", 
+		msg->id(), msg->s(), msg->x(), msg->y(), msg->r());
+	
 	// 获取里程计当前值作为起点
 	std::shared_ptr<bros::nav_msgs::Odometry> odom;
 	{
@@ -97,6 +100,9 @@ void VisionOdomFusion::distance_motion_callback(const std::shared_ptr<DistanceMo
 
 void VisionOdomFusion::odom_vision_callback(const std::shared_ptr<const bros::nav_msgs::Odometry>& odom, const std::shared_ptr<const visionAnswer>& vision)
 {
+	printf("vision msgId: %d, offset_x: %f, offset_y: %f, angle: %f, status: %d, word: %s \n", 
+		vision->msgid(), vision->offset_x(), vision->offset_y(), vision->angle(), vision->status(), vision->word().c_str());
+	
 	// 收到视觉偏差值
 	double deltaY = vision->offset_y() / 1000.0;
 	double deltaR = vision->angle() * M_PI / 180.0;
@@ -106,6 +112,8 @@ void VisionOdomFusion::odom_vision_callback(const std::shared_ptr<const bros::na
 	double curX = odom->pose().pose().position().x();
 	double curY = odom->pose().pose().position().y();	
 	double curR = getYaw(odom->pose().pose().orientation());
+	
+	printf("odom X: %f, Y: %f, R: %f \n",curX, curY, curR);
 	
 	double A = curX - startX;
 	double B = curY - startY;
@@ -143,6 +151,8 @@ void VisionOdomFusion::odom_vision_callback(const std::shared_ptr<const bros::na
 		msg->set_deltay(odomY);
 		msg->set_deltar(odomR);
 		follow_line_pub_->Publish(msg);
+		
+		printf("vision_odom_fusion odom X: %f, Y: %f, R: %f \n", odomX, odomY, odomR);
 	}
 }
 
