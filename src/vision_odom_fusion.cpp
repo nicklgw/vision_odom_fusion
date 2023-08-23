@@ -40,6 +40,12 @@ VisionOdomFusion::VisionOdomFusion(const std::shared_ptr<brclcpp::Node> &nh)
 	fusion_run_= false;
 }
 
+void VisionOdomFusion::spinOnce()
+{
+	publish_vision_request();
+	compute_fusion();	
+}
+
 void VisionOdomFusion::init(void)
 {
 	odom_sub_ = nh_->CreateSubscriber<bros::nav_msgs::Odometry>(SUB_TOPIC_ODOM, 10, std::bind(&VisionOdomFusion::odom_callback, this, std::placeholders::_1));
@@ -48,23 +54,18 @@ void VisionOdomFusion::init(void)
 	
 	vision_request_pub_ = nh_->CreatePublisher<visionCall>(PUB_TOPIC_VISION_REQUEST, 10);
 	
-	brclcpp::QoS qos(1);
+	brclcpp::QoS qos(10);
 	qos.GetQosProfile().m_durability = brdds::DURABILITY_POLICY_VOLATILE;
+	
 	vision_response_sub_ = nh_->CreateSubscriber<visionAnswer>(SUB_TOPIC_VISION_RESPONSE, qos, std::bind(&VisionOdomFusion::vision_callback, this, std::placeholders::_1));
 	
-	brclcpp::QoS qos1(10);
-	qos1.GetQosProfile().m_durability = brdds::DURABILITY_POLICY_VOLATILE;
-	distance_motion_sub_ = nh_->CreateSubscriber<DistanceMotion>(SUB_TOPIC_MOTION_DISTANCE, qos1, std::bind(&VisionOdomFusion::distance_motion_callback, this, std::placeholders::_1));
-	
-	brclcpp::QoS qos2(10);
-	qos2.GetQosProfile().m_durability = brdds::DURABILITY_POLICY_VOLATILE;
-	distance_motion_state_sub_ = nh_->CreateSubscriber<DistanceMotionState>(SUB_TOPIC_MOTION_DISTANCE_STATE, qos2, std::bind(&VisionOdomFusion::motion_distance_state_callback, this, std::placeholders::_1));	
+	distance_fl_sub_ = nh_->CreateSubscriber<DistanceMotion>(SUB_TOPIC_MOTION_DISTANCE_FL, qos, std::bind(&VisionOdomFusion::distance_fl_callback, this, std::placeholders::_1));
+	distance_pub_ = nh_->CreatePublisher<DistanceMotion>(PUB_TOPIC_MOTION_DISTANCE, qos);
+	distance_state_sub_ = nh_->CreateSubscriber<DistanceMotionState>(SUB_TOPIC_MOTION_DISTANCE_STATE, qos, std::bind(&VisionOdomFusion::distance_state_callback, this, std::placeholders::_1));
 }
 
 void VisionOdomFusion::publish_vision_request()
 {
-	printf("publish_vision_request \n");
-	
 	static int msg_id = 100;
 	
 	auto msg = std::make_shared<visionCall>();
@@ -91,8 +92,21 @@ void VisionOdomFusion::publish_follow_line(double odomX, double odomY, double od
 	msg->set_deltay(odomY);
 	msg->set_deltar(odomR);
 	follow_line_pub_->Publish(msg);
+	BRCLCPP_INFO(nh_->GetLogger(), "publish_follow_line odom X: %f, Y: %f, R: %f, count: %d ", odomX, odomY, odomR, count_follow_line_published_);
 	
-	printf("publish_follow_line odom X: %f, Y: %f, R: %f \n", odomX, odomY, odomR);
+	if (count_follow_line_published_ == DELAY_PERIOD_COMMAND)
+		publish_real_distance();
+	
+	count_follow_line_published_++;
+}
+
+void VisionOdomFusion::publish_real_distance()
+{
+	if (distance_accepted_)
+	{
+		distance_pub_->Publish(distance_accepted_);
+		BRCLCPP_INFO(nh_->GetLogger(), "Really send the distance task. count: %d", count_follow_line_published_);
+	}
 }
 
 void VisionOdomFusion::odom_callback(const std::shared_ptr<bros::nav_msgs::Odometry>& msg)
@@ -100,26 +114,24 @@ void VisionOdomFusion::odom_callback(const std::shared_ptr<bros::nav_msgs::Odome
 	std::lock_guard<std::mutex> lockGuard(odom_mutex_);
 	odom_ = msg;
 	
-	printf("odom_callback X: %f, Y: %f, R: %f \n", 
+	BRCLCPP_INFO(nh_->GetLogger(), "ODOM X: %f, Y: %f, R: %f ", 
 		odom_->pose().pose().position().x(), 
 		odom_->pose().pose().position().y(), 
 		getYaw(odom_->pose().pose().orientation()));
 }
 
 void VisionOdomFusion::vision_callback(const std::shared_ptr<visionAnswer>& msg)
-{
-	printf("vision_callback \n"); 
-	
+{	
 	std::lock_guard<std::mutex> lockGuard(vision_mutex_);
 	vision_ = msg;
 	
-	printf("vision_callback msgId: %d, offset_x: %f, offset_y: %f, angle: %f, status: %d, word: %s \n", 
+	BRCLCPP_INFO(nh_->GetLogger(), "VISION msgId: %d, offset_x: %f, offset_y: %f, angle: %f, status: %d, word: %s \n", 
 		vision_->msgid(), vision_->offset_x(), vision_->offset_y(), vision_->angle(), vision_->status(), vision_->word().c_str());	
 }
 
-void VisionOdomFusion::distance_motion_callback(const std::shared_ptr<DistanceMotion>& msg)
+void VisionOdomFusion::distance_fl_callback(const std::shared_ptr<DistanceMotion>& msg)
 {
-	printf("DistanceMotion id: %d, s: %d, x: %f, y: %f, r: %f \n", 
+	BRCLCPP_INFO(nh_->GetLogger(), "Receive a task. id: %d, s: %d, x: %f, y: %f, r: %f \n", 
 		msg->id(), msg->s(), msg->x(), msg->y(), msg->r());
 	
 	// 计算起点终点 start aim
@@ -149,18 +161,19 @@ void VisionOdomFusion::distance_motion_callback(const std::shared_ptr<DistanceMo
 		
 		distance_accepted_ = msg;
 		fusion_run_ = true;
+		count_follow_line_published_ = 0; // FollowLine计算器清零
 	}
 	
 }
 
-void VisionOdomFusion::motion_distance_state_callback(const std::shared_ptr<DistanceMotionState>& msg)
+void VisionOdomFusion::distance_state_callback(const std::shared_ptr<DistanceMotionState>& msg)
 {
-	printf("DistanceMotionState id: %d, status: %d, remainx: %f, remainy: %f, remainr: %f \n", 
+	BRCLCPP_INFO(nh_->GetLogger(), "DistanceMotionState id: %d, status: %d, remainx: %f, remainy: %f, remainr: %f ", 
 		msg->id(), msg->status(), msg->remainx(), msg->remainy(), msg->remainr());
-
+	
 	if(distance_accepted_ == nullptr)
 	{
-		printf("distance_accepted_== nullptr\n");
+		BRCLCPP_INFO(nh_->GetLogger(), "distance_accepted_== nullptr");
 		return;
 	}
 	
@@ -172,11 +185,11 @@ void VisionOdomFusion::motion_distance_state_callback(const std::shared_ptr<Dist
 }
 
 void VisionOdomFusion::compute_fusion()
-{
-	printf("compute_fusion \n");
-	
+{	
 	if(!fusion_run_) // 不需要融合的情况
-		return;
+		return;	
+	
+	BRCLCPP_INFO(nh_->GetLogger(), "compute_fusion");
 	
 	// 获取里程计数据
 	std::shared_ptr<bros::nav_msgs::Odometry> odom;
@@ -237,4 +250,5 @@ void VisionOdomFusion::compute_fusion()
 	
 	publish_follow_line(odomX, odomY, odomR);
 }
+
 

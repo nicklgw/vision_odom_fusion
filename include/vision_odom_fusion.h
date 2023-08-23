@@ -14,15 +14,25 @@
 #define PUB_TOPIC_FOLLOW_LINE				"/FollowLine"
 #define PUB_TOPIC_VISION_REQUEST			"/visionCallRequest"
 #define SUB_TOPIC_VISION_RESPONSE			"/visionAnswerResponse"
-#define SUB_TOPIC_MOTION_DISTANCE			"/motion_distance"
+
+#define SUB_TOPIC_MOTION_DISTANCE_FL		"/motion_distance_fl"		// 订阅需要使用FollowLine的定距移动请求
+#define PUB_TOPIC_MOTION_DISTANCE			"/motion_distance"
 #define SUB_TOPIC_MOTION_DISTANCE_STATE		"/motion_distance_state"
 
-#define MAIN_LOOP_RATE_HZ 					(5)
+#define DELAY_PERIOD_COMMAND 				(2)							// 延迟2个周期，再发送定距移动任务请求
+
+#define MAIN_LOOP_RATE_HZ 					(10)
 
 // 左前方相机在车体中心的位置
 #define WW_LF 								(0.208)
 #define LL_LF 								(0.329)
 
+
+/*
+ * 1.在Web上，打开FollowLine功能开关
+ * 2.手动任务请求后，先发送FollowLine
+ * 3.延迟几个周期后，再发送真正的定距移动任务
+ */
 
 class VisionOdomFusion 
 {
@@ -31,19 +41,20 @@ class VisionOdomFusion
 	
 	void init(void);
 	
-  public:
-	void publish_vision_request();	
-	void compute_fusion();
+  public:  	
+	void spinOnce(void);	
 	
   private:
-  	
+	void compute_fusion();
+	void publish_vision_request();
+	void publish_follow_line(double odomX, double odomY, double odomR);
+	void publish_real_distance();
+	
 	void odom_callback(const std::shared_ptr<bros::nav_msgs::Odometry>& msg);	
 	void vision_callback(const std::shared_ptr<visionAnswer>& msg);
 	
-	void distance_motion_callback(const std::shared_ptr<DistanceMotion>& msg);	
-	void motion_distance_state_callback(const std::shared_ptr<DistanceMotionState>& msg);
-	
-	void publish_follow_line(double odomX, double odomY, double odomR);
+	void distance_fl_callback(const std::shared_ptr<DistanceMotion>& msg);
+	void distance_state_callback(const std::shared_ptr<DistanceMotionState>& msg);
 	
   private:
 	std::shared_ptr<brclcpp::Node> nh_;
@@ -60,8 +71,9 @@ class VisionOdomFusion
 	std::shared_ptr<brclcpp::Subscriber<visionAnswer>> vision_response_sub_;
 	std::shared_ptr<brclcpp::Publisher<visionCall>> vision_request_pub_;
 	
-	std::shared_ptr<brclcpp::Subscriber<DistanceMotion>> distance_motion_sub_;	
-	std::shared_ptr<brclcpp::Subscriber<DistanceMotionState>> distance_motion_state_sub_;
+	std::shared_ptr<brclcpp::Publisher<DistanceMotion>> distance_pub_;
+	std::shared_ptr<brclcpp::Subscriber<DistanceMotionState>> distance_state_sub_;
+	std::shared_ptr<brclcpp::Subscriber<DistanceMotion>> distance_fl_sub_;
 	
 	double startX_, startY_, startR_;
 	double aimX_, aimY_, aimR_;
@@ -69,6 +81,7 @@ class VisionOdomFusion
 	
 	std::shared_ptr<DistanceMotion> distance_accepted_;
 	bool fusion_run_;
+	int count_follow_line_published_; // 收到任务后，发送了几次FolloLine
 };
 
 #endif // __VISION_ODOM_FUSION_H__
