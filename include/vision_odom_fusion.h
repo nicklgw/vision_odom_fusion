@@ -17,7 +17,7 @@
 #define SUB_TOPIC_MOTION_DISTANCE			"/motion_distance"
 #define SUB_TOPIC_MOTION_DISTANCE_STATE		"/motion_distance_state"
 
-#define MAIN_LOOP_RATE_HZ 					(20)
+#define MAIN_LOOP_RATE_HZ 					(5)
 
 // 左前方相机在车体中心的位置
 #define WW_LF 								(0.208)

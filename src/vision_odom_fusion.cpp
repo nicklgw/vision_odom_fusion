@@ -52,9 +52,13 @@ void VisionOdomFusion::init(void)
 	qos.GetQosProfile().m_durability = brdds::DURABILITY_POLICY_VOLATILE;
 	vision_response_sub_ = nh_->CreateSubscriber<visionAnswer>(SUB_TOPIC_VISION_RESPONSE, qos, std::bind(&VisionOdomFusion::vision_callback, this, std::placeholders::_1));
 	
-	distance_motion_sub_ = nh_->CreateSubscriber<DistanceMotion>(SUB_TOPIC_MOTION_DISTANCE, 10, std::bind(&VisionOdomFusion::distance_motion_callback, this, std::placeholders::_1));
+	brclcpp::QoS qos1(10);
+	qos1.GetQosProfile().m_durability = brdds::DURABILITY_POLICY_VOLATILE;
+	distance_motion_sub_ = nh_->CreateSubscriber<DistanceMotion>(SUB_TOPIC_MOTION_DISTANCE, qos1, std::bind(&VisionOdomFusion::distance_motion_callback, this, std::placeholders::_1));
 	
-	distance_motion_state_sub_ = nh_->CreateSubscriber<DistanceMotionState>(SUB_TOPIC_MOTION_DISTANCE_STATE, 10, std::bind(&VisionOdomFusion::motion_distance_state_callback, this, std::placeholders::_1));	
+	brclcpp::QoS qos2(10);
+	qos2.GetQosProfile().m_durability = brdds::DURABILITY_POLICY_VOLATILE;
+	distance_motion_state_sub_ = nh_->CreateSubscriber<DistanceMotionState>(SUB_TOPIC_MOTION_DISTANCE_STATE, qos2, std::bind(&VisionOdomFusion::motion_distance_state_callback, this, std::placeholders::_1));	
 }
 
 void VisionOdomFusion::publish_vision_request()
@@ -109,8 +113,8 @@ void VisionOdomFusion::vision_callback(const std::shared_ptr<visionAnswer>& msg)
 	std::lock_guard<std::mutex> lockGuard(vision_mutex_);
 	vision_ = msg;
 	
-//	printf("vision_callback msgId: %d, offset_x: %f, offset_y: %f, angle: %f, status: %d, word: %s \n", 
-//		vision_->msgid(), vision_->offset_x(), vision_->offset_y(), vision_->angle(), vision_->status(), vision_->word().c_str());	
+	printf("vision_callback msgId: %d, offset_x: %f, offset_y: %f, angle: %f, status: %d, word: %s \n", 
+		vision_->msgid(), vision_->offset_x(), vision_->offset_y(), vision_->angle(), vision_->status(), vision_->word().c_str());	
 }
 
 void VisionOdomFusion::distance_motion_callback(const std::shared_ptr<DistanceMotion>& msg)
@@ -153,6 +157,12 @@ void VisionOdomFusion::motion_distance_state_callback(const std::shared_ptr<Dist
 {
 	printf("DistanceMotionState id: %d, status: %d, remainx: %f, remainy: %f, remainr: %f \n", 
 		msg->id(), msg->status(), msg->remainx(), msg->remainy(), msg->remainr());
+
+	if(distance_accepted_ == nullptr)
+	{
+		printf("distance_accepted_== nullptr\n");
+		return;
+	}
 	
 	if ((msg->id() == distance_accepted_->id())
 	&& (msg->status()==2 || msg->status()==4 || msg->status()==5)) //  0 未定义, 1 已接受, 2 已拒绝, 3 执行中, 4 成功, 5 失败
@@ -196,7 +206,7 @@ void VisionOdomFusion::compute_fusion()
 	//////////////////////////////////////////////////////////////////////////////
 	
 	// 收到视觉偏差值
-	double deltaY = vision->offset_y() / 1000.0;
+	double deltaY = vision->offset_x() / 1000.0;
 	double deltaR = vision->angle() * M_PI / 180.0;
 	deltaY = deltaY + WW_LF * sin(deltaR); // 将视觉反馈偏差,转换到车体Y轴上
 	
