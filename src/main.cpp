@@ -11,6 +11,7 @@ int main(int argc, char *argv[])
     printf("Start Vision Adapter.\n");
 	
 	auto vof = std::make_shared<VisionOdomFusion>(node);
+	vof->init();
 	
 	brclcpp::Rate rate((double)MAIN_LOOP_RATE_HZ);
 	while (brclcpp::Ok()) 
