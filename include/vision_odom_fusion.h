@@ -27,6 +27,7 @@
 #define WW_LF 								(0.208)
 #define LL_LF 								(0.329)
 
+#define MARGIN 								(150)						// 离视觉参考线距离150mm
 
 /*
  * 1.在Web上，打开FollowLine功能开关

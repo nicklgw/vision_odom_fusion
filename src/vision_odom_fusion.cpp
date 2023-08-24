@@ -93,7 +93,7 @@ void VisionOdomFusion::publish_follow_line(double odomX, double odomY, double od
 	msg->set_deltay(odomY);
 	msg->set_deltar(odomR);
 	follow_line_pub_->Publish(msg);
-	BRCLCPP_INFO(nh_->GetLogger(), "publish_follow_line odom X: %f, Y: %f, R: %f, count: %d ", odomX, odomY, odomR, count_follow_line_published_);
+	BRCLCPP_INFO(nh_->GetLogger(), "CF FUSION ODOM X: %.3f, Y: %.3f, R: %.3f, count: %d ", odomX, odomY, odomR, count_follow_line_published_);
 	
 	if (count_follow_line_published_ == DELAY_PERIOD_COMMAND)
 		publish_real_distance();
@@ -115,7 +115,7 @@ void VisionOdomFusion::odom_callback(const std::shared_ptr<bros::nav_msgs::Odome
 	std::lock_guard<std::mutex> lockGuard(odom_mutex_);
 	odom_ = msg;
 	
-	BRCLCPP_INFO(nh_->GetLogger(), "ODOM X: %f, Y: %f, R: %f ", 
+	BRCLCPP_INFO(nh_->GetLogger(), "ODOM X: %.3fm, Y: %.3fm, R: %.3frad ", 
 		odom_->pose().pose().position().x(), 
 		odom_->pose().pose().position().y(), 
 		getYaw(odom_->pose().pose().orientation()));
@@ -126,13 +126,13 @@ void VisionOdomFusion::vision_callback(const std::shared_ptr<visionAnswer>& msg)
 	std::lock_guard<std::mutex> lockGuard(vision_mutex_);
 	vision_ = msg;
 	
-	BRCLCPP_INFO(nh_->GetLogger(), "VISION msgId: %d, offset_x: %f, offset_y: %f, angle: %f, status: %d, word: %s \n", 
+	BRCLCPP_INFO(nh_->GetLogger(), "VISION msgId: %d, [offset_x]: %.3fmm, offset_y: %.3f, [angle]: %.3f°, status: %d, word: %s \n", 
 		vision_->msgid(), vision_->offset_x(), vision_->offset_y(), vision_->angle(), vision_->status(), vision_->word().c_str());	
 }
 
 void VisionOdomFusion::distance_fl_callback(const std::shared_ptr<DistanceMotion>& msg)
 {
-	BRCLCPP_INFO(nh_->GetLogger(), "Receive a task. id: %d, s: %d, x: %f, y: %f, r: %f \n", 
+	BRCLCPP_INFO(nh_->GetLogger(), "Receive a task. id: %d, s: %d, x: %.3f, y: %.3f, r: %.3f \n", 
 		msg->id(), msg->s(), msg->x(), msg->y(), msg->r());
 	
 	// 计算起点终点 start aim
@@ -149,34 +149,41 @@ void VisionOdomFusion::distance_fl_callback(const std::shared_ptr<DistanceMotion
 		double deltaX = msg->x() / 1000.0;
 		double deltaY = msg->y() / 1000.0;
 		double deltaR = msg->r() * M_PI / 180.0;
+		BRCLCPP_INFO(nh_->GetLogger(), "distance_fl deltaX: %.3f, deltaY: %.3f, deltaR: %.3f", deltaX, deltaY, deltaR);
 		
 		// 获取里程计当前值作为起点
 		startX_ = odom->pose().pose().position().x();
 		startY_ = odom->pose().pose().position().y();
 		startR_ = getYaw(odom->pose().pose().orientation());
+		BRCLCPP_INFO(nh_->GetLogger(), "distance_fl startX_: %.3f, startY_: %.3f, startR_: %.3f", startX_, startY_, startR_);		
 		
 		// 计算终点，在odom坐标系下
-		aimX_ = startX_ + deltaY * cos(startR_) - deltaY * sin(startR_);
+		aimX_ = startX_ + deltaX * cos(startR_) - deltaY * sin(startR_);
 		aimY_ = startY_ + deltaX * sin(startR_) + deltaY * cos(startR_);
 		aimR_ = startR_ + deltaR;
+		BRCLCPP_INFO(nh_->GetLogger(), "distance_fl aimX_: %.3f, aimY_: %.3f, aimR_: %.3f", aimX_, aimY_, aimR_);
 		
 		distance_accepted_ = msg;
 		fusion_run_ = true;
 		count_follow_line_published_ = 0; // FollowLine计算器清零
 	}
-	
+	else
+	{
+		distance_pub_->Publish(msg);
+		BRCLCPP_INFO(nh_->GetLogger(), "Perfect forward the distance task.");
+	}
 }
 
 void VisionOdomFusion::distance_state_callback(const std::shared_ptr<DistanceMotionState>& msg)
 {
-	BRCLCPP_INFO(nh_->GetLogger(), "DistanceMotionState id: %d, status: %d, remainx: %f, remainy: %f, remainr: %f ", 
-		msg->id(), msg->status(), msg->remainx(), msg->remainy(), msg->remainr());
-	
 	if(distance_accepted_ == nullptr)
 	{
-		BRCLCPP_INFO(nh_->GetLogger(), "distance_accepted_== nullptr");
+		//BRCLCPP_INFO(nh_->GetLogger(), "distance_accepted_== nullptr");
 		return;
 	}
+	
+	BRCLCPP_INFO(nh_->GetLogger(), "DistanceMotionState id: %d, status: %d, remainx: %.3f, remainy: %.3f, remainr: %.3f ", 
+		msg->id(), msg->status(), msg->remainx(), msg->remainy(), msg->remainr());
 	
 	if ((msg->id() == distance_accepted_->id())
 	&& (msg->status()==2 || msg->status()==4 || msg->status()==5)) //  0 未定义, 1 已接受, 2 已拒绝, 3 执行中, 4 成功, 5 失败
@@ -220,9 +227,16 @@ void VisionOdomFusion::compute_fusion()
 	//////////////////////////////////////////////////////////////////////////////
 	
 	// 收到视觉偏差值
-	double deltaY = vision->offset_x() / 1000.0;
+	double deltaY = -(vision->offset_x() - MARGIN) / 1000.0; // 取反
 	double deltaR = vision->angle() * M_PI / 180.0;
 	deltaY = deltaY + WW_LF * sin(deltaR); // 将视觉反馈偏差,转换到车体Y轴上
+	BRCLCPP_INFO(nh_->GetLogger(), "CF VISION deltaY: %.3fm, deltaR: %.3frad converted to base.Y", deltaY, deltaR);
+	BRCLCPP_INFO(nh_->GetLogger(), "CF ODOM X: %.3fm, Y: %.3fm, R: %.3frad ", 
+		odom->pose().pose().position().x(), 
+		odom->pose().pose().position().y(), 
+		getYaw(odom->pose().pose().orientation()));
+	BRCLCPP_INFO(nh_->GetLogger(), "CF start(X: %.3fm, Y: %.3fm, R: %.3frad), aim(X: %.3fm, Y: %.3fm, R: %.3frad) ", 
+		startX, startY, startR, aimX, aimY, aimR);
 	
 	// 当前点
 	double curX = odom->pose().pose().position().x();
@@ -236,15 +250,20 @@ void VisionOdomFusion::compute_fusion()
 	
 	double K = (A * C + B * D) / (C * C + D * D);  //这个比例系数K 应也要做一定的限制 区间为[0 1]
 	
-	double AC = K * hypot(fabs(C), fabs(D));
+	double AB = hypot(fabs(C), fabs(D));
+	double AC = K * AB;
+	BRCLCPP_INFO(nh_->GetLogger(), "CF subpoint AC: %.3fm, K: %.3fm, AB: %.3fm", AC, K, AB);
 	
 	// 车体当前位置的在AB线上的 投影点C(odomX1,odomY1, curR)
 	double odomX1 = startX_+ AC * cos(startR_);
 	double odomY1 = startY_+ AC * sin(startR_);
+	BRCLCPP_INFO(nh_->GetLogger(), "CF subpoint odomX1: %.3fm, odomY1: %.3fm", odomX1, odomY1);
 	
-	double odomR = normlizeAngle(normlizeAngle(startR_)-normlizeAngle(deltaR));
+	double odomR = normlizeAngle(normlizeAngle(startR_)+normlizeAngle(deltaR)); // 这个符号得确认一下
+	BRCLCPP_INFO(nh_->GetLogger(), "CF odomR: %.3frad, startR_: %.3frad, deltaR: %.3frad)", odomR, startR_, deltaR);
 	
 	deltaY = TwistDeltaToCenter(deltaY, deltaR, LL_LF);
+	BRCLCPP_INFO(nh_->GetLogger(), "CF deltaY: %.3fm", deltaY);
 	
 	double odomX = odomX1 + deltaY * sin(startR_);
 	double odomY = odomY1 + deltaY * cos(startR_);
