@@ -1,4 +1,3 @@
-
 #ifndef __VISION_ODOM_FUSION_H__
 #define __VISION_ODOM_FUSION_H__
 
@@ -24,7 +23,7 @@
 #define MAIN_LOOP_RATE_HZ 					(10)
 
 // 左前方相机在车体中心的位置
-#define WW_LF 								(0.208)
+#define WW_LF 								(0.206)
 #define LL_LF 								(0.329)
 
 #define MARGIN 								(150)						// 离视觉参考线距离150mm
