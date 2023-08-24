@@ -239,9 +239,9 @@ void VisionOdomFusion::compute_fusion()
 		startX, startY, startR, aimX, aimY, aimR);
 	
 	// 当前点
-	double curX = startX;//odom->pose().pose().position().x();
-	double curY = startY;//odom->pose().pose().position().y();	
-	double curR = startR;//getYaw(odom->pose().pose().orientation());
+	double curX = odom->pose().pose().position().x();
+	double curY = odom->pose().pose().position().y();	
+	double curR = getYaw(odom->pose().pose().orientation());
 	
 	double A = curX - startX;
 	double B = curY - startY;
