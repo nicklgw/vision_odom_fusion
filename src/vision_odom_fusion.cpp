@@ -54,11 +54,12 @@ void VisionOdomFusion::init(void)
 	
 	vision_request_pub_ = nh_->CreatePublisher<visionCall>(PUB_TOPIC_VISION_REQUEST, 10);
 	
+	brclcpp::QoS qos1(1);
+	qos1.GetQosProfile().m_durability = brdds::DURABILITY_POLICY_VOLATILE;
+	vision_response_sub_ = nh_->CreateSubscriber<visionAnswer>(SUB_TOPIC_VISION_RESPONSE, qos1, std::bind(&VisionOdomFusion::vision_callback, this, std::placeholders::_1));
+	
 	brclcpp::QoS qos(10);
-	qos.GetQosProfile().m_durability = brdds::DURABILITY_POLICY_VOLATILE;
-	
-	vision_response_sub_ = nh_->CreateSubscriber<visionAnswer>(SUB_TOPIC_VISION_RESPONSE, qos, std::bind(&VisionOdomFusion::vision_callback, this, std::placeholders::_1));
-	
+	qos.GetQosProfile().m_durability = brdds::DURABILITY_POLICY_VOLATILE;	
 	distance_fl_sub_ = nh_->CreateSubscriber<DistanceMotion>(SUB_TOPIC_MOTION_DISTANCE_FL, qos, std::bind(&VisionOdomFusion::distance_fl_callback, this, std::placeholders::_1));
 	distance_pub_ = nh_->CreatePublisher<DistanceMotion>(PUB_TOPIC_MOTION_DISTANCE, qos);
 	distance_state_sub_ = nh_->CreateSubscriber<DistanceMotionState>(SUB_TOPIC_MOTION_DISTANCE_STATE, qos, std::bind(&VisionOdomFusion::distance_state_callback, this, std::placeholders::_1));
