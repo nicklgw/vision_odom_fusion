@@ -243,10 +243,10 @@ void VisionOdomFusion::compute_fusion()
 	double curY = odom->pose().pose().position().y();	
 	double curR = getYaw(odom->pose().pose().orientation());
 	
-	double A = curX - startX_;
-	double B = curY - startY_;
-	double C = aimX_- startX_;
-	double D = aimY_- startY_;
+	double A = curX - startX;
+	double B = curY - startY;
+	double C = aimX - startX;
+	double D = aimY - startY;
 	
 	double K = (A * C + B * D) / (C * C + D * D);  //这个比例系数K 应也要做一定的限制 区间为[0 1]
 	
@@ -255,18 +255,18 @@ void VisionOdomFusion::compute_fusion()
 	BRCLCPP_INFO(nh_->GetLogger(), "CF subpoint AC: %.3fm, K: %.3fm, AB: %.3fm", AC, K, AB);
 	
 	// 车体当前位置的在AB线上的 投影点C(odomX1,odomY1, curR)
-	double odomX1 = startX_+ AC * cos(startR_);
-	double odomY1 = startY_+ AC * sin(startR_);
+	double odomX1 = startX+ AC * cos(startR);
+	double odomY1 = startY+ AC * sin(startR);
 	BRCLCPP_INFO(nh_->GetLogger(), "CF subpoint odomX1: %.3fm, odomY1: %.3fm", odomX1, odomY1);
 	
-	double odomR = normlizeAngle(normlizeAngle(startR_)+normlizeAngle(deltaR)); // 这个符号得确认一下
-	BRCLCPP_INFO(nh_->GetLogger(), "CF odomR: %.3frad, startR_: %.3frad, deltaR: %.3frad)", odomR, startR_, deltaR);
+	double odomR = normlizeAngle(normlizeAngle(startR)+normlizeAngle(deltaR)); // 这个符号得确认一下
+	BRCLCPP_INFO(nh_->GetLogger(), "CF odomR: %.3frad, startR_: %.3frad, deltaR: %.3frad)", odomR, startR, deltaR);
 	
 	deltaY = TwistDeltaToCenter(deltaY, deltaR, LL_LF);
 	BRCLCPP_INFO(nh_->GetLogger(), "CF deltaY: %.3fm", deltaY);
 	
-	double odomX = odomX1 + deltaY * sin(startR_);
-	double odomY = odomY1 + deltaY * cos(startR_);
+	double odomX = odomX1 + deltaY * sin(startR);
+	double odomY = odomY1 + deltaY * cos(startR);
 	
 	publish_follow_line(odomX, odomY, odomR);
 }
