@@ -21,7 +21,7 @@
 
 #define DELAY_PERIOD_COMMAND 				(2)							// 延迟2个周期，再发送定距移动任务请求
 
-#define MAIN_LOOP_RATE_HZ 					(10)
+#define MAIN_LOOP_RATE_HZ 					(33)
 
 // 右前方相机在车体中心的位置
 #define WW_RF 								(0.206)
