@@ -74,8 +74,8 @@ void VisionOdomFusion::publish_vision_request()
 	msg->set_msgid(msg_id++);
 	msg->set_rtol(1); // 左前相机
 	
-	std::shared_ptr<VisualCorrection> visual_correction = visual_correction_;
-	{
+	std::shared_ptr<VisualCorrection> visual_correction;
+	{// 获取上装选择的相机，上装可动态配置
 		std::lock_guard<std::mutex> lockGuard(visual_correction_mutex_);
 		visual_correction = visual_correction_;
 	}
@@ -226,7 +226,11 @@ void VisionOdomFusion::compute_fusion()
 	
 	BRCLCPP_INFO(nh_->GetLogger(), "compute_fusion");
 	
-	const std::shared_ptr<VisualCorrection> visual_correction = visual_correction_;
+	std::shared_ptr<VisualCorrection> visual_correction;
+	{// 获取上装选择的相机，上装可动态配置
+		std::lock_guard<std::mutex> lockGuard(visual_correction_mutex_);
+		visual_correction = visual_correction_;
+	}
 	
 	FusionInput fusion_input; // 设置参数
 	{// 获取起点终点数据
