@@ -9,6 +9,7 @@
 #include "FollowLine.pb.h"
 #include "FloorTileVision.pb.h"
 #include "DistanceMotion.pb.h"
+#include "VisualCorrection.pb.h"
 
 #define SUB_TOPIC_ODOM                     	"/odom"						// 轮式里程计
 #define PUB_TOPIC_FOLLOW_LINE				"/FollowLine"
@@ -18,6 +19,8 @@
 #define SUB_TOPIC_MOTION_DISTANCE_FL		"/motion_distance_fl"		// 订阅需要使用FollowLine的定距移动请求
 #define PUB_TOPIC_MOTION_DISTANCE			"/motion_distance"
 #define SUB_TOPIC_MOTION_DISTANCE_STATE		"/motion_distance_state"
+
+#define SUB_VISUAL_CORRECTION				"/VisualCorrection"			// 选择某路相机生效，并携带请求参数
 
 #define DELAY_PERIOD_COMMAND 				(2)							// 延迟2个周期，再发送定距移动任务请求
 
@@ -57,6 +60,8 @@ class VisionOdomFusion
 	void distance_fl_callback(const std::shared_ptr<DistanceMotion>& msg);
 	void distance_state_callback(const std::shared_ptr<DistanceMotionState>& msg);
 	
+	void visual_correction_callback(const std::shared_ptr<VisualCorrection>& msg);
+	
   private:
 	std::shared_ptr<brclcpp::Node> nh_;
 	
@@ -65,6 +70,11 @@ class VisionOdomFusion
 	
 	std::shared_ptr<visionAnswer> vision_;
 	std::mutex vision_mutex_;
+	
+	std::shared_ptr<VisualCorrection> visual_correction_;
+	std::mutex visual_correction_mutex_;
+	
+	std::shared_ptr<brclcpp::Subscriber<VisualCorrection>> visual_correction_sub_;
 	
 	std::shared_ptr<brclcpp::Subscriber<bros::nav_msgs::Odometry>> odom_sub_;	
 	std::shared_ptr<brclcpp::Publisher<Msg_FollowLine>> follow_line_pub_;

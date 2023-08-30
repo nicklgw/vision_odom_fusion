@@ -38,6 +38,11 @@ VisionOdomFusion::VisionOdomFusion(const std::shared_ptr<brclcpp::Node> &nh)
 	aimR_= 0;
 	
 	fusion_run_= false;
+	
+	visual_correction_ = std::make_shared<VisualCorrection>();
+	visual_correction_->set_msgid(100);
+	visual_correction_->set_view_type(3); // 视觉引导方式 1，左后，2右后，3左前，4右前
+	visual_correction_->set_offset_left(150); // 左边保持的偏移量 单位mm
 }
 
 void VisionOdomFusion::spinOnce()
@@ -48,6 +53,8 @@ void VisionOdomFusion::spinOnce()
 
 void VisionOdomFusion::init(void)
 {
+	visual_correction_sub_ = nh_->CreateSubscriber<VisualCorrection>(SUB_VISUAL_CORRECTION, 10, std::bind(&VisionOdomFusion::visual_correction_callback, this, std::placeholders::_1));
+	
 	odom_sub_ = nh_->CreateSubscriber<bros::nav_msgs::Odometry>(SUB_TOPIC_ODOM, 10, std::bind(&VisionOdomFusion::odom_callback, this, std::placeholders::_1));
 	
 	follow_line_pub_ = nh_->CreatePublisher<Msg_FollowLine>(PUB_TOPIC_FOLLOW_LINE, 10);
@@ -190,6 +197,15 @@ void VisionOdomFusion::distance_state_callback(const std::shared_ptr<DistanceMot
 	{
 		fusion_run_ = false; // 定距移动结束了，不用在融合计算了
 	}
+}
+
+void VisionOdomFusion::visual_correction_callback(const std::shared_ptr<VisualCorrection>& msg)
+{
+	std::lock_guard<std::mutex> lockGuard(visual_correction_mutex_);
+	visual_correction_ = msg;
+	
+	BRCLCPP_INFO(nh_->GetLogger(), "VisualCorrection msgId: %d, View_Type: %d, offset_left: %.3f, offset_right: %.3f, camera_data: %.3f, first_over_data: %.3f", 
+		msg->msgid(), msg->view_type(), msg->offset_left(), msg->offset_right(), msg->camera_data(), msg->first_over_data());
 }
 
 void VisionOdomFusion::compute_fusion()

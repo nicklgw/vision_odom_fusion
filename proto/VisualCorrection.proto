@@ -1,0 +1,13 @@
+
+syntax = "proto3";
+
+// topic名称: "/VisualCorrection"
+message VisualCorrection
+{
+	uint32 msgId = 1;              	// 
+	uint32 View_Type = 2; 			// 视觉引导方式 1，左后，2右后，3左前，4右前
+	double offset_left = 3;       	// 左边保持的偏移量 单位mm
+	double offset_right = 4;     	// 右边保持的偏移量 单位mm
+	double camera_data = 5;  		// 机器人停止位置，相机拍摄缝的距离, 有正负 单位mm
+	double first_over_data = 6;    	// 每列首砖多走的距离, 正值； 在fisrt_camera_data基础上增加的距离 单位mm
+}
