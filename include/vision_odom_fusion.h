@@ -24,13 +24,15 @@
 
 #define DELAY_PERIOD_COMMAND 				(2)							// 延迟2个周期，再发送定距移动任务请求
 
-#define MAIN_LOOP_RATE_HZ 					(10)
+#define MAIN_LOOP_RATE_HZ 					(33)
+
+// 左前方相机在车体中心的位置
+#define WW_LF 								(0.206)
+#define LL_LF 								(0.329)
 
 // 右前方相机在车体中心的位置
 #define WW_RF 								(0.206)
 #define LL_RF 								(0.329)
-
-#define MARGIN 								(150)						// 离视觉参考线距离150mm
 
 /*
  * 1.在Web上，打开FollowLine功能开关
@@ -40,6 +42,25 @@
 
 class VisionOdomFusion 
 {
+  public:	
+	struct Pose
+	{
+		double X = 0.0;
+		double Y = 0.0;
+		double R = 0.0;
+	};
+	
+	struct FusionInput
+	{
+		// 输入参数
+		Pose start, aim;
+		std::shared_ptr<bros::nav_msgs::Odometry> odom;
+		std::shared_ptr<visionAnswer> vision;
+		
+		// 输出 更新后的odom(X,Y,R)值
+		//Pose updated_odom; 
+	};
+	
   public:
 	VisionOdomFusion(const std::shared_ptr<brclcpp::Node> &nh);
 	
@@ -50,8 +71,8 @@ class VisionOdomFusion
 	
   private:
 	void compute_fusion();
-	void publish_vision_request();
-	void publish_follow_line(double odomX, double odomY, double odomR);
+	void publish_vision_request();	
+	void publish_follow_line(const Pose &updated_odom);	
 	void publish_real_distance();
 	
 	void odom_callback(const std::shared_ptr<bros::nav_msgs::Odometry>& msg);	
@@ -61,6 +82,8 @@ class VisionOdomFusion
 	void distance_state_callback(const std::shared_ptr<DistanceMotionState>& msg);
 	
 	void visual_correction_callback(const std::shared_ptr<VisualCorrection>& msg);
+	
+	int compute_fusion(const std::shared_ptr<VisualCorrection> &visual_correction, const FusionInput &fusion_input, Pose &updated_odom);
 	
   private:
 	std::shared_ptr<brclcpp::Node> nh_;
@@ -86,8 +109,7 @@ class VisionOdomFusion
 	std::shared_ptr<brclcpp::Subscriber<DistanceMotionState>> distance_state_sub_;
 	std::shared_ptr<brclcpp::Subscriber<DistanceMotion>> distance_fl_sub_;
 	
-	double startX_, startY_, startR_;
-	double aimX_, aimY_, aimR_;
+	Pose start_, aim_;
 	std::mutex start_aim_mutex_;
 	
 	std::shared_ptr<DistanceMotion> distance_accepted_;

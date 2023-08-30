@@ -30,15 +30,9 @@ VisionOdomFusion::VisionOdomFusion(const std::shared_ptr<brclcpp::Node> &nh)
 {
 	nh_ = nh;
 	
-	startX_= 0;
-	startY_= 0; 
-	startR_= 0;
-	aimX_= 0; 
-	aimY_= 0; 
-	aimR_= 0;
-	
 	fusion_run_= false;
 	
+	// 默认值为 View_Type:3左前, 左边保持的偏移量offset_left:15mm
 	visual_correction_ = std::make_shared<VisualCorrection>();
 	visual_correction_->set_msgid(100);
 	visual_correction_->set_view_type(3); // 视觉引导方式 1，左后，2右后，3左前，4右前
@@ -78,13 +72,29 @@ void VisionOdomFusion::publish_vision_request()
 	
 	auto msg = std::make_shared<visionCall>();
 	msg->set_msgid(msg_id++);
-	msg->set_rtol(0); // 右前相机
+	msg->set_rtol(1); // 左前相机
+	
+	std::shared_ptr<VisualCorrection> visual_correction = visual_correction_;
+	{
+		std::lock_guard<std::mutex> lockGuard(visual_correction_mutex_);
+		visual_correction = visual_correction_;
+	}
+	
+	if (3 == visual_correction->view_type()) // 视觉引导方式 1，左后，2右后，3左前，4右前
+	{
+		msg->set_rtol(1); // 左前相机
+	}
+	else if(4 == visual_correction->view_type()) // 视觉引导方式 1，左后，2右后，3左前，4右前
+	{
+		msg->set_rtol(0); // 右前相机
+	}
+	
 	msg->set_word("");
 	
 	vision_request_pub_->Publish(msg);
 }
 
-void VisionOdomFusion::publish_follow_line(double odomX, double odomY, double odomR)
+void VisionOdomFusion::publish_follow_line(const Pose &updated_odom)
 {
 	static uint32_t header_seq = 10;
 	
@@ -96,11 +106,11 @@ void VisionOdomFusion::publish_follow_line(double odomX, double odomY, double od
 	header->set_frame_id("odom");
 	
 	msg->set_is_use_ext_pose(true);
-	msg->set_deltax(odomX);
-	msg->set_deltay(odomY);
-	msg->set_deltar(odomR);
+	msg->set_deltax(updated_odom.X);
+	msg->set_deltay(updated_odom.Y);
+	msg->set_deltar(updated_odom.R);
 	follow_line_pub_->Publish(msg);
-	BRCLCPP_INFO(nh_->GetLogger(), "CF FUSION ODOM X: %.3f, Y: %.3f, R: %.3f, count: %d ", odomX, odomY, odomR, count_follow_line_published_);
+	BRCLCPP_INFO(nh_->GetLogger(), "CF FUSION ODOM X: %.3f, Y: %.3f, R: %.3f, count: %d ", updated_odom.X, updated_odom.Y, updated_odom.R, count_follow_line_published_);
 	
 	if (count_follow_line_published_ == DELAY_PERIOD_COMMAND)
 		publish_real_distance();
@@ -153,22 +163,23 @@ void VisionOdomFusion::distance_fl_callback(const std::shared_ptr<DistanceMotion
 		
 		std::lock_guard<std::mutex> lockGuard(start_aim_mutex_);
 		
-		double deltaX = msg->x() / 1000.0;
-		double deltaY = msg->y() / 1000.0;
-		double deltaR = msg->r() * M_PI / 180.0;
-		BRCLCPP_INFO(nh_->GetLogger(), "distance_fl deltaX: %.3f, deltaY: %.3f, deltaR: %.3f", deltaX, deltaY, deltaR);
+		Pose delta;
+		delta.X = msg->x() / 1000.0;
+		delta.Y = msg->y() / 1000.0;
+		delta.R = msg->r() * M_PI / 180.0;
+		BRCLCPP_INFO(nh_->GetLogger(), "distance_fl delta(X:%.3f, Y:%.3f, R:%.3f)", delta.X, delta.Y, delta.R);
 		
 		// 获取里程计当前值作为起点
-		startX_ = odom->pose().pose().position().x();
-		startY_ = odom->pose().pose().position().y();
-		startR_ = getYaw(odom->pose().pose().orientation());
-		BRCLCPP_INFO(nh_->GetLogger(), "distance_fl startX_: %.3f, startY_: %.3f, startR_: %.3f", startX_, startY_, startR_);		
+		start_.X = odom->pose().pose().position().x();
+		start_.Y = odom->pose().pose().position().y();
+		start_.R = getYaw(odom->pose().pose().orientation());
+		BRCLCPP_INFO(nh_->GetLogger(), "distance_fl start(X:%.3f, Y:%.3f, R:%.3f)", start_.X, start_.Y, start_.R);
 		
 		// 计算终点，在odom坐标系下
-		aimX_ = startX_ + deltaX * cos(startR_) - deltaY * sin(startR_);
-		aimY_ = startY_ + deltaX * sin(startR_) + deltaY * cos(startR_);
-		aimR_ = startR_ + deltaR;
-		BRCLCPP_INFO(nh_->GetLogger(), "distance_fl aimX_: %.3f, aimY_: %.3f, aimR_: %.3f", aimX_, aimY_, aimR_);
+		aim_.X = start_.X + delta.X * cos(start_.R) - delta.Y * sin(start_.R);
+		aim_.Y = start_.Y + delta.X * sin(start_.R) + delta.Y * cos(start_.R);
+		aim_.R = start_.R + delta.R;
+		BRCLCPP_INFO(nh_->GetLogger(), "distance_fl aim(X:%.3f, Y:%.3f, R:%.3f)", aim_.X, aim_.Y, aim_.R);
 		
 		distance_accepted_ = msg;
 		fusion_run_ = true;
@@ -215,54 +226,84 @@ void VisionOdomFusion::compute_fusion()
 	
 	BRCLCPP_INFO(nh_->GetLogger(), "compute_fusion");
 	
-	// 获取里程计数据
-	std::shared_ptr<bros::nav_msgs::Odometry> odom;
-	{
-		std::lock_guard<std::mutex> lockGuard(odom_mutex_);
-		odom = odom_;
-	}
+	const std::shared_ptr<VisualCorrection> visual_correction = visual_correction_;
 	
-	// 获取视觉偏差数据
-	std::shared_ptr<visionAnswer> vision;
-	{
-		std::lock_guard<std::mutex> lockGuard(vision_mutex_);
-		vision = vision_;		
-	}
-	
-	// 获取起点终点数据
-	double startX = 0.0, startY = 0.0, startR = 0.0;
-	double aimX = 0.0, aimY = 0.0, aimR = 0.0;
-	{
+	FusionInput fusion_input; // 设置参数
+	{// 获取起点终点数据
 		std::lock_guard<std::mutex> lockGuard(start_aim_mutex_);
-		
-		startX = startX_; startY = startY_; startR = startR_;		
-		aimX = aimX_; aimY = aimY_; aimR = aimR_; 
+		fusion_input.start = start_;
+		fusion_input.aim = aim_;
+	}
+	{// 获取里程计数据
+		std::lock_guard<std::mutex> lockGuard(odom_mutex_);
+		fusion_input.odom = odom_;
+	}
+	{// 获取视觉偏差数据
+		std::lock_guard<std::mutex> lockGuard(vision_mutex_);
+		fusion_input.vision = vision_;
 	}
 	
-	//////////////////////////////////////////////////////////////////////////////
-	//////////////////////////////////////////////////////////////////////////////
+	Pose updated_odom; // 输出更新后的里程计坐标
 	
-	// 收到视觉偏差值
-	double deltaY = (-vision->offset_x() - MARGIN) / 1000.0; // 取反
-	double deltaR = vision->angle() * M_PI / 180.0;
-	deltaY = deltaY - WW_RF * sin(deltaR); // 将视觉反馈偏差,转换到车体Y轴上
-	BRCLCPP_INFO(nh_->GetLogger(), "CF VISION deltaY: %.3fm, deltaR: %.3frad converted to base.Y", deltaY, deltaR);
+	compute_fusion(visual_correction, fusion_input, updated_odom);
+	
+	publish_follow_line(updated_odom);
+}
+
+int VisionOdomFusion::compute_fusion(const std::shared_ptr<VisualCorrection> &visual_correction, const FusionInput &fusion_input, Pose &updated_odom)
+{
+	BRCLCPP_INFO(nh_->GetLogger(), "compute_fusion(a,b,c)");
+	
+	double deltaY = 0.0;
+	double deltaR = 0.0;
+	
+	if (3 == visual_correction->view_type()) // 视觉引导方式 1，左后，2右后，3左前，4右前
+	{
+		deltaY = -(fusion_input.vision->offset_x() - visual_correction->offset_left()) / 1000.0; // 取反
+		deltaR = fusion_input.vision->angle() * M_PI / 180.0;
+		
+		deltaY = deltaY + WW_LF * sin(deltaR); // 将视觉反馈偏差,转换到车体Y轴上
+		
+		BRCLCPP_INFO(nh_->GetLogger(), "CF VISION deltaY: %.3fm, deltaR: %.3frad converted to base.Y", deltaY, deltaR);
+		
+		deltaY = TwistDeltaToCenter(deltaY, deltaR, LL_LF);
+		BRCLCPP_INFO(nh_->GetLogger(), "CF updated deltaY: %.3fm", deltaY);
+	}
+	else if(4 == visual_correction->view_type())
+	{
+		// 收到视觉偏差值
+		deltaY = (-fusion_input.vision->offset_x() - visual_correction->offset_right()) / 1000.0; // 取反
+		deltaR = fusion_input.vision->angle() * M_PI / 180.0;
+		deltaY = deltaY - WW_RF * sin(deltaR); // 将视觉反馈偏差,转换到车体Y轴上
+		
+		BRCLCPP_INFO(nh_->GetLogger(), "CF VISION deltaY: %.3fm, deltaR: %.3frad converted to base.Y", deltaY, deltaR);
+		
+		deltaY = TwistDeltaToCenter(deltaY, deltaR, LL_RF);
+		BRCLCPP_INFO(nh_->GetLogger(), "CF updated deltaY: %.3fm", deltaY);
+	}
+	else
+	{
+		BRCLCPP_INFO(nh_->GetLogger(), "compute_fusion(a,b,c) ERROR.");
+		return -1;
+	}
+	
 	BRCLCPP_INFO(nh_->GetLogger(), "CF ODOM X: %.3fm, Y: %.3fm, R: %.3frad ", 
-		odom->pose().pose().position().x(), 
-		odom->pose().pose().position().y(), 
-		getYaw(odom->pose().pose().orientation()));
+		fusion_input.odom->pose().pose().position().x(), 
+		fusion_input.odom->pose().pose().position().y(), 
+		getYaw(fusion_input.odom->pose().pose().orientation()));
 	BRCLCPP_INFO(nh_->GetLogger(), "CF start(X: %.3fm, Y: %.3fm, R: %.3frad), aim(X: %.3fm, Y: %.3fm, R: %.3frad) ", 
-		startX, startY, startR, aimX, aimY, aimR);
+		fusion_input.start.X, fusion_input.start.Y, fusion_input.start.R, 
+		fusion_input.aim.X, fusion_input.aim.Y, fusion_input.aim.R);
 	
 	// 当前点
-	double curX = startX;//odom->pose().pose().position().x();
-	double curY = startY;//odom->pose().pose().position().y();	
-	double curR = startR;//getYaw(odom->pose().pose().orientation());
+	double curX = fusion_input.odom->pose().pose().position().x();
+	double curY = fusion_input.odom->pose().pose().position().y();	
+	double curR = getYaw(fusion_input.odom->pose().pose().orientation());
 	
-	double A = curX - startX;
-	double B = curY - startY;
-	double C = aimX - startX;
-	double D = aimY - startY;
+	double A = curX - fusion_input.start.X;
+	double B = curY - fusion_input.start.Y;
+	double C = fusion_input.aim.X - fusion_input.start.X;
+	double D = fusion_input.aim.Y - fusion_input.start.Y;
 	
 	double K = (A * C + B * D) / (C * C + D * D);  //这个比例系数K 应也要做一定的限制 区间为[0 1]
 	
@@ -271,20 +312,20 @@ void VisionOdomFusion::compute_fusion()
 	BRCLCPP_INFO(nh_->GetLogger(), "CF subpoint AC: %.3fm, K: %.3fm, AB: %.3fm", AC, K, AB);
 	
 	// 车体当前位置的在AB线上的 投影点C(odomX1,odomY1, curR)
-	double odomX1 = startX+ AC * cos(startR);
-	double odomY1 = startY+ AC * sin(startR);
+	double odomX1 = fusion_input.start.X + AC * cos(fusion_input.start.R);
+	double odomY1 = fusion_input.start.Y + AC * sin(fusion_input.start.R);
 	BRCLCPP_INFO(nh_->GetLogger(), "CF subpoint odomX1: %.3fm, odomY1: %.3fm", odomX1, odomY1);
 	
-	double odomR = normlizeAngle(normlizeAngle(startR) + normlizeAngle(deltaR)); // 这个符号得确认一下
-	BRCLCPP_INFO(nh_->GetLogger(), "CF odomR: %.3frad, startR: %.3frad, deltaR: %.3frad)", odomR, startR, deltaR);
+	double odomR = normlizeAngle(fusion_input.start.R + deltaR);
+	BRCLCPP_INFO(nh_->GetLogger(), "CF odomR: %.3frad, startR: %.3frad, deltaR: %.3frad)", odomR, fusion_input.start.R, deltaR);
 	
-	deltaY = TwistDeltaToCenter(deltaY, deltaR, LL_RF);
-	BRCLCPP_INFO(nh_->GetLogger(), "CF deltaY: %.3fm", deltaY);
+	double odomX = odomX1 + deltaY * sin(fusion_input.start.R);
+	double odomY = odomY1 + deltaY * cos(fusion_input.start.R);
 	
-	double odomX = odomX1 + deltaY * sin(startR);
-	double odomY = odomY1 + deltaY * cos(startR);
+	updated_odom.X = odomX;
+	updated_odom.Y = odomY;
+	updated_odom.R = odomR; 	
 	
-	publish_follow_line(odomX, odomY, odomR);
+	return 0;
 }
-
 
