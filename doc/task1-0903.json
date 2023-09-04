@@ -1,0 +1,43 @@
+{
+    "DeviceCode": "Dev001",
+    "DeviceIP": "192.168.0.1",
+    "MsgID": "Msg001",
+    "TaskData": {
+        "RouteData": {
+            "BIMMapCode": "B1-F1-Z1",
+            "NumOfPoints": 1,
+            "OrgPt": {
+                "Angle": 0,
+                "X": 0,
+                "Y": 0,
+                "Z": 0
+            },
+            "RoutePts": [
+                {
+                    "Angle": 0,
+                    "MoveState": 2,
+                    "Order": 1,
+                    "WorkData": [
+                        {
+                            "LaserType": 0,
+                            "Offset": 0,
+                            "RefeType": [
+                                2,
+                                1,
+                                0
+                            ],
+                            "StickStatues": 1,
+                            "ViewMode": 2,
+                            "WorkType": 1
+                        }
+                    ],
+                    "WorkState": 0,
+                    "X": -802,
+                    "Y": 0,
+                    "Z": 0
+                }
+            ]
+        },
+        "TaskID": "1234"
+    }
+}

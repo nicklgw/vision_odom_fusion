@@ -2,6 +2,7 @@
 #include "vision_odom_fusion.h"
 #include <cmath>
 
+
 static inline double getYaw(const bros::geometry_msgs::Quaternion &q)
 {
 	// yaw (z-axis rotation)
@@ -52,11 +53,11 @@ void VisionOdomFusion::init(void)
 	
 	follow_line_pub_ = nh_->CreatePublisher<Msg_FollowLine>(PUB_TOPIC_FOLLOW_LINE, 10);
 	
-	vision_request_pub_ = nh_->CreatePublisher<visionCall>(PUB_TOPIC_VISION_REQUEST, 10);
+	vision_request_pub_ = nh_->CreatePublisher<CameraChassisRequst>(PUB_TOPIC_VISION_REQUEST, 10);
 	
 	brclcpp::QoS qos1(1);
 	qos1.GetQosProfile().m_durability = brdds::DURABILITY_POLICY_VOLATILE;
-	vision_response_sub_ = nh_->CreateSubscriber<visionAnswer>(SUB_TOPIC_VISION_RESPONSE, qos1, std::bind(&VisionOdomFusion::vision_callback, this, std::placeholders::_1));
+	vision_response_sub_ = nh_->CreateSubscriber<CameraChassisResponse>(SUB_TOPIC_VISION_RESPONSE, qos1, std::bind(&VisionOdomFusion::vision_callback, this, std::placeholders::_1));
 	
 	brclcpp::QoS qos(10);
 	qos.GetQosProfile().m_durability = brdds::DURABILITY_POLICY_VOLATILE;	
@@ -67,14 +68,12 @@ void VisionOdomFusion::init(void)
 
 void VisionOdomFusion::publish_vision_request()
 {
-	static int msg_id = 100;
-	
-	auto msg = std::make_shared<visionCall>();
-	msg->set_msgid(msg_id++);
-	msg->set_rtol(1);
-	msg->set_word("");
-	
-	vision_request_pub_->Publish(msg);
+	auto requst = std::make_shared<CameraChassisRequst>();
+	static int i = 100;
+	requst->set_control_word(0);
+	requst->set_direction_word(0);
+	requst->set_id_word(i++);	
+	vision_request_pub_->Publish(requst);
 }
 
 void VisionOdomFusion::publish_follow_line(double odomX, double odomY, double odomR)
@@ -121,13 +120,13 @@ void VisionOdomFusion::odom_callback(const std::shared_ptr<bros::nav_msgs::Odome
 		getYaw(odom_->pose().pose().orientation()));
 }
 
-void VisionOdomFusion::vision_callback(const std::shared_ptr<visionAnswer>& msg)
+void VisionOdomFusion::vision_callback(const std::shared_ptr<CameraChassisResponse>& msg)
 {	
 	std::lock_guard<std::mutex> lockGuard(vision_mutex_);
 	vision_ = msg;
 	
-	BRCLCPP_INFO(nh_->GetLogger(), "VISION msgId: %d, [offset_x]: %.3fmm, offset_y: %.3f, [angle]: %.3f°, status: %d, word: %s \n", 
-		vision_->msgid(), vision_->offset_x(), vision_->offset_y(), vision_->angle(), vision_->status(), vision_->word().c_str());	
+	BRCLCPP_INFO(nh_->GetLogger(), "VISION msgId: %d, control_status: %d, [delta_x]: %.3fmm, [delta_w]: %.3f°, [delta_x-100]: %.3fmm\n", 
+		vision_->id(), vision_->control_status(), vision_->delta_x(), vision_->delta_w(), vision_->delta_x()-100);	
 }
 
 void VisionOdomFusion::distance_fl_callback(const std::shared_ptr<DistanceMotion>& msg)
@@ -193,7 +192,7 @@ void VisionOdomFusion::distance_state_callback(const std::shared_ptr<DistanceMot
 }
 
 void VisionOdomFusion::compute_fusion()
-{	
+{
 	if(!fusion_run_) // 不需要融合的情况
 		return;	
 	
@@ -207,7 +206,7 @@ void VisionOdomFusion::compute_fusion()
 	}
 	
 	// 获取视觉偏差数据
-	std::shared_ptr<visionAnswer> vision;
+	std::shared_ptr<CameraChassisResponse> vision;
 	{
 		std::lock_guard<std::mutex> lockGuard(vision_mutex_);
 		vision = vision_;		
@@ -227,8 +226,12 @@ void VisionOdomFusion::compute_fusion()
 	//////////////////////////////////////////////////////////////////////////////
 	
 	// 收到视觉偏差值
-	double deltaY = -(vision->offset_x() - MARGIN) / 1000.0; // 取反
-	double deltaR = vision->angle() * M_PI / 180.0;
+	double vision_delta_x = vision->delta_x();
+	double vision_delta_w = vision->delta_w();
+	vision_delta_x = -vision_delta_x;
+	
+	double deltaY = -(vision_delta_x - MARGIN) / 1000.0; // 取反
+	double deltaR = vision_delta_w * M_PI / 180.0;
 	deltaY = deltaY + WW_LF * sin(deltaR); // 将视觉反馈偏差,转换到车体Y轴上
 	BRCLCPP_INFO(nh_->GetLogger(), "CF VISION deltaY: %.3fm, deltaR: %.3frad converted to base.Y", deltaY, deltaR);
 	BRCLCPP_INFO(nh_->GetLogger(), "CF ODOM X: %.3fm, Y: %.3fm, R: %.3frad ", 
@@ -255,8 +258,8 @@ void VisionOdomFusion::compute_fusion()
 	BRCLCPP_INFO(nh_->GetLogger(), "CF subpoint AC: %.3fm, K: %.3fm, AB: %.3fm", AC, K, AB);
 	
 	// 车体当前位置的在AB线上的 投影点C(odomX1,odomY1, curR)
-	double odomX1 = startX+ AC * cos(startR);
-	double odomY1 = startY+ AC * sin(startR);
+	double odomX1 = startX+ AC * (C / AB);
+	double odomY1 = startY+ AC * (D / AB);
 	BRCLCPP_INFO(nh_->GetLogger(), "CF subpoint odomX1: %.3fm, odomY1: %.3fm", odomX1, odomY1);
 	
 	double odomR = normlizeAngle(normlizeAngle(startR)+normlizeAngle(deltaR)); // 这个符号得确认一下
