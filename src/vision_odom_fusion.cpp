@@ -74,7 +74,7 @@ void VisionOdomFusion::publish_vision_request()
 	requst->set_direction_word(0);
 	requst->set_id_word(i++);	
 	
-	if ((i % 4) == 0) // 33/4 = 8hz
+	if ((i % 2) == 0) // 33/2 = 16hz
 	{
 		vision_request_pub_->Publish(requst);
 	}
