@@ -73,7 +73,11 @@ void VisionOdomFusion::publish_vision_request()
 	requst->set_control_word(0);
 	requst->set_direction_word(0);
 	requst->set_id_word(i++);	
-	vision_request_pub_->Publish(requst);
+	
+	if ((i % 4) == 0) // 33/4 = 8hz
+	{
+		vision_request_pub_->Publish(requst);
+	}
 }
 
 void VisionOdomFusion::publish_follow_line(double odomX, double odomY, double odomR)
