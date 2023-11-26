@@ -32,7 +32,7 @@ VisionOdomFusion::VisionOdomFusion(const std::shared_ptr<brclcpp::Node> &nh)
 	
 	fusion_run_= false;
 
-#if 0	
+#if 1	
 	// 默认值为 View_Type:3左前, 左边保持的偏移量offset_left:15mm
 	visual_correction_ = std::make_shared<VisualCorrection>();
 	visual_correction_->set_msgid(100);
@@ -277,10 +277,6 @@ int VisionOdomFusion::compute_fusion(const std::shared_ptr<VisualCorrection> &vi
 		BRCLCPP_INFO(nh_->GetLogger(), "CF3 MARGIN: %.3f, vision_delta_x: %.3f, vision_delta_w: %.3f", MARGIN, vision_delta_x, vision_delta_w);
 		
 		vision_delta_x = -vision_delta_x;
-		
-//		deltaY = -(vision_delta_x - visual_correction->offset_left()) / 1000.0; // 取反
-//		deltaR = vision_delta_w * M_PI / 180.0;
-//		deltaY = deltaY + WW_LF * sin(deltaR); // 将视觉反馈偏差,转换到车体Y轴上
 		
 		deltaY = -(vision_delta_x - MARGIN) / 1000.0; // 取反
 		deltaR = vision_delta_w * M_PI / 180.0;
