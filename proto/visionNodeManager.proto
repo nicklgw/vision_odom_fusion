@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+// topic名称:CameraArmRequst
+message CameraArmRequst
+{
+  int32 control_word = 1;       //1：铺砖    2：标定
+  int32 direction_word = 2;     //0:从左到右  1：从右到左
+  int32 time_word = 3;          //1：第一次引导（带盖压砖调整） 2：第二次引导（下压砖 不带盖压砖调整）
+  int32 id_word = 4;            //message id ，每次递增1，结果返回时与此值一致
+}
+
+// topic名称:CameraArmResponse
+message CameraArmResponse
+{
+  int32 control_status = 1;     //0.正常 1.相机掉线 2：溢浆 3：压砖 4.相机异常 other.视觉内部系统异常，需要结合日志分析
+  double delta_x = 2;           //机械臂末端x偏移量
+  double delta_y = 3;           //机械臂末端y偏移量
+  double delta_w = 4;           //机械臂末端rz偏移量
+  int32 id = 5;                 //message id ，每次递增1，结果返回时与此值一致
+}
+
+// topic名称:CameraChassisRequst
+message CameraChassisRequst
+{
+  int32 control_word = 1;       //0.识别砖   1.识别拉线
+  int32 direction_word = 2;     //0.左相机   1.右相机
+  int32 id_word = 3;            //message id ，每次递增1，结果返回时与此值一致
+}
+
+// topic名称:CameraChassisResponse
+message CameraChassisResponse
+{
+  int32 control_status = 1;     //0.正常 1.失败 2.相机掉线 4.相机异常 5.需继续等待 other.视觉内部系统异常，需要结合日志分析
+  double delta_x = 2;           //左右偏移量（砖边距离相机中心的实际偏移量）,单位 mm
+  double delta_w = 3;           //角度偏移量角度值, 单位 °
+  int32 id = 4;                 //message id ，每次递增1，结果返回时与此值一致
+}
+
+// topic名称:CameraHeartBeat
+message CameraHeartBeat
+{
+  int32 camera1 = 1;    //0.正常 1.掉线 上装左相机
+  int32 camera2 = 2;    //0.正常 1.掉线 上装右相机
+  int32 camera3 = 3;    //0.正常 1.掉线 底盘左相机
+  int32 camera4 = 4;    //0.正常 1.掉线 底盘右相机
+}

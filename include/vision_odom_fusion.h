@@ -10,11 +10,12 @@
 #include "FloorTileVision.pb.h"
 #include "DistanceMotion.pb.h"
 #include "VisualCorrection.pb.h"
+#include "visionNodeManager.pb.h"
 
 #define SUB_TOPIC_ODOM                     	"/odom"						// 轮式里程计
 #define PUB_TOPIC_FOLLOW_LINE				"/FollowLine"
-#define PUB_TOPIC_VISION_REQUEST			"/visionCallRequest"
-#define SUB_TOPIC_VISION_RESPONSE			"/visionAnswerResponse"
+#define PUB_TOPIC_VISION_REQUEST			"/CameraChassisRequst"
+#define SUB_TOPIC_VISION_RESPONSE			"/CameraChassisResponse"
 
 #define SUB_TOPIC_MOTION_DISTANCE_FL		"/motion_distance_fl"		// 订阅需要使用FollowLine的定距移动请求
 #define PUB_TOPIC_MOTION_DISTANCE			"/motion_distance"
@@ -27,12 +28,12 @@
 #define MAIN_LOOP_RATE_HZ 					(33)
 
 // 左前方相机在车体中心的位置
-#define WW_LF 								(0.206)
-#define LL_LF 								(0.329)
+#define WW_LF 								(0.355)
+#define LL_LF 								(0.352)
 
 // 右前方相机在车体中心的位置
-#define WW_RF 								(0.206)
-#define LL_RF 								(0.329)
+#define WW_RF 								(0.355)
+#define LL_RF 								(0.352)
 
 /*
  * 1.在Web上，打开FollowLine功能开关
@@ -55,7 +56,7 @@ class VisionOdomFusion
 		// 输入参数
 		Pose start, aim;
 		std::shared_ptr<bros::nav_msgs::Odometry> odom;
-		std::shared_ptr<visionAnswer> vision;
+		std::shared_ptr<CameraChassisResponse> vision;
 		
 		// 输出 更新后的odom(X,Y,R)值
 		//Pose updated_odom; 
@@ -76,7 +77,7 @@ class VisionOdomFusion
 	void publish_real_distance();
 	
 	void odom_callback(const std::shared_ptr<bros::nav_msgs::Odometry>& msg);	
-	void vision_callback(const std::shared_ptr<visionAnswer>& msg);
+	void vision_callback(const std::shared_ptr<CameraChassisResponse>& msg);
 	
 	void distance_fl_callback(const std::shared_ptr<DistanceMotion>& msg);
 	void distance_state_callback(const std::shared_ptr<DistanceMotionState>& msg);
@@ -91,7 +92,7 @@ class VisionOdomFusion
 	std::shared_ptr<bros::nav_msgs::Odometry> odom_;
 	std::mutex odom_mutex_;
 	
-	std::shared_ptr<visionAnswer> vision_;
+	std::shared_ptr<CameraChassisResponse> vision_;
 	std::mutex vision_mutex_;
 	
 	std::shared_ptr<VisualCorrection> visual_correction_;
@@ -101,9 +102,9 @@ class VisionOdomFusion
 	
 	std::shared_ptr<brclcpp::Subscriber<bros::nav_msgs::Odometry>> odom_sub_;	
 	std::shared_ptr<brclcpp::Publisher<Msg_FollowLine>> follow_line_pub_;
-	
-	std::shared_ptr<brclcpp::Subscriber<visionAnswer>> vision_response_sub_;
-	std::shared_ptr<brclcpp::Publisher<visionCall>> vision_request_pub_;
+		
+	std::shared_ptr<brclcpp::Subscriber<CameraChassisResponse>> vision_response_sub_;
+	std::shared_ptr<brclcpp::Publisher<CameraChassisRequst>> vision_request_pub_;
 	
 	std::shared_ptr<brclcpp::Publisher<DistanceMotion>> distance_pub_;
 	std::shared_ptr<brclcpp::Subscriber<DistanceMotionState>> distance_state_sub_;

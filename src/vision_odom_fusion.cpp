@@ -31,12 +31,19 @@ VisionOdomFusion::VisionOdomFusion(const std::shared_ptr<brclcpp::Node> &nh)
 	nh_ = nh;
 	
 	fusion_run_= false;
-	
+
+#if 0	
 	// 默认值为 View_Type:3左前, 左边保持的偏移量offset_left:15mm
 	visual_correction_ = std::make_shared<VisualCorrection>();
 	visual_correction_->set_msgid(100);
 	visual_correction_->set_view_type(3); // 视觉引导方式 1，左后，2右后，3左前，4右前
-	visual_correction_->set_offset_left(150); // 左边保持的偏移量 单位mm
+	visual_correction_->set_offset_left(45); // 左边保持的偏移量 单位mm
+#else
+	visual_correction_ = std::make_shared<VisualCorrection>();
+	visual_correction_->set_msgid(100);
+	visual_correction_->set_view_type(4); // 视觉引导方式 1，左后，2右后，3左前，4右前
+	visual_correction_->set_offset_right(45); // 左边保持的偏移量 单位mm
+#endif	
 }
 
 void VisionOdomFusion::spinOnce()
@@ -53,11 +60,11 @@ void VisionOdomFusion::init(void)
 	
 	follow_line_pub_ = nh_->CreatePublisher<Msg_FollowLine>(PUB_TOPIC_FOLLOW_LINE, 10);
 	
-	vision_request_pub_ = nh_->CreatePublisher<visionCall>(PUB_TOPIC_VISION_REQUEST, 10);
+	vision_request_pub_ = nh_->CreatePublisher<CameraChassisRequst>(PUB_TOPIC_VISION_REQUEST, 10);
 	
 	brclcpp::QoS qos1(1);
 	qos1.GetQosProfile().m_durability = brdds::DURABILITY_POLICY_VOLATILE;
-	vision_response_sub_ = nh_->CreateSubscriber<visionAnswer>(SUB_TOPIC_VISION_RESPONSE, qos1, std::bind(&VisionOdomFusion::vision_callback, this, std::placeholders::_1));
+	vision_response_sub_ = nh_->CreateSubscriber<CameraChassisResponse>(SUB_TOPIC_VISION_RESPONSE, qos1, std::bind(&VisionOdomFusion::vision_callback, this, std::placeholders::_1));
 	
 	brclcpp::QoS qos(10);
 	qos.GetQosProfile().m_durability = brdds::DURABILITY_POLICY_VOLATILE;	
@@ -68,11 +75,11 @@ void VisionOdomFusion::init(void)
 
 void VisionOdomFusion::publish_vision_request()
 {
-	static int msg_id = 100;
-	
-	auto msg = std::make_shared<visionCall>();
-	msg->set_msgid(msg_id++);
-	msg->set_rtol(1); // 左前相机
+	auto requst = std::make_shared<CameraChassisRequst>();
+	static int i = 100;
+	requst->set_control_word(0);
+	requst->set_direction_word(0);
+	requst->set_id_word(i++);	
 	
 	std::shared_ptr<VisualCorrection> visual_correction;
 	{// 获取上装选择的相机，上装可动态配置
@@ -82,16 +89,17 @@ void VisionOdomFusion::publish_vision_request()
 	
 	if (3 == visual_correction->view_type()) // 视觉引导方式 1，左后，2右后，3左前，4右前
 	{
-		msg->set_rtol(1); // 左前相机
+		requst->set_direction_word(0); // 0.左相机   
 	}
 	else if(4 == visual_correction->view_type()) // 视觉引导方式 1，左后，2右后，3左前，4右前
 	{
-		msg->set_rtol(0); // 右前相机
+		requst->set_direction_word(1); // 1.右相机
 	}
 	
-	msg->set_word("");
-	
-	vision_request_pub_->Publish(msg);
+	if ((i % 4) == 0) // 33/4 = 8hz
+	{
+		vision_request_pub_->Publish(requst);
+	}
 }
 
 void VisionOdomFusion::publish_follow_line(const Pose &updated_odom)
@@ -138,13 +146,13 @@ void VisionOdomFusion::odom_callback(const std::shared_ptr<bros::nav_msgs::Odome
 		getYaw(odom_->pose().pose().orientation()));
 }
 
-void VisionOdomFusion::vision_callback(const std::shared_ptr<visionAnswer>& msg)
+void VisionOdomFusion::vision_callback(const std::shared_ptr<CameraChassisResponse>& msg)
 {
 	std::lock_guard<std::mutex> lockGuard(vision_mutex_);
 	vision_ = msg;
 	
-	BRCLCPP_INFO(nh_->GetLogger(), "VISION msgId: %d, [offset_x]: %.3fmm, offset_y: %.3f, [angle]: %.3f°, status: %d, word: %s \n", 
-		vision_->msgid(), vision_->offset_x(), vision_->offset_y(), vision_->angle(), vision_->status(), vision_->word().c_str());		
+	BRCLCPP_INFO(nh_->GetLogger(), "VISION msgId: %d, control_status: %d, [delta_x]: %.3fmm, [delta_w]: %.3f°\n", 
+		vision_->id(), vision_->control_status(), vision_->delta_x(), vision_->delta_w());	
 }
 
 void VisionOdomFusion::distance_fl_callback(const std::shared_ptr<DistanceMotion>& msg)
@@ -263,27 +271,42 @@ int VisionOdomFusion::compute_fusion(const std::shared_ptr<VisualCorrection> &vi
 	
 	if (3 == visual_correction->view_type()) // 视觉引导方式 1，左后，2右后，3左前，4右前
 	{
-		deltaY = -(fusion_input.vision->offset_x() - visual_correction->offset_left()) / 1000.0; // 取反
-		deltaR = fusion_input.vision->angle() * M_PI / 180.0;
+		double MARGIN = visual_correction->offset_left();
+		double vision_delta_x = fusion_input.vision->delta_x();
+		double vision_delta_w = fusion_input.vision->delta_w();
+		BRCLCPP_INFO(nh_->GetLogger(), "CF3 MARGIN: %.3f, vision_delta_x: %.3f, vision_delta_w: %.3f", MARGIN, vision_delta_x, vision_delta_w);
 		
+		vision_delta_x = -vision_delta_x;
+		
+//		deltaY = -(vision_delta_x - visual_correction->offset_left()) / 1000.0; // 取反
+//		deltaR = vision_delta_w * M_PI / 180.0;
+//		deltaY = deltaY + WW_LF * sin(deltaR); // 将视觉反馈偏差,转换到车体Y轴上
+		
+		deltaY = -(vision_delta_x - MARGIN) / 1000.0; // 取反
+		deltaR = vision_delta_w * M_PI / 180.0;
 		deltaY = deltaY + WW_LF * sin(deltaR); // 将视觉反馈偏差,转换到车体Y轴上
 		
-		BRCLCPP_INFO(nh_->GetLogger(), "CF VISION deltaY: %.3fm, deltaR: %.3frad converted to base.Y", deltaY, deltaR);
+		BRCLCPP_INFO(nh_->GetLogger(), "CF3 VISION deltaY: %.3fm, deltaR: %.3frad converted to base.Y", deltaY, deltaR);
 		
 		deltaY = TwistDeltaToCenter(deltaY, deltaR, LL_LF);
-		BRCLCPP_INFO(nh_->GetLogger(), "CF updated deltaY: %.3fm", deltaY);
+		BRCLCPP_INFO(nh_->GetLogger(), "CF3 updated deltaY: %.3fm", deltaY);
 	}
 	else if(4 == visual_correction->view_type())
 	{
+		double MARGIN = visual_correction->offset_right();
+		double vision_delta_x = fusion_input.vision->delta_x();
+		double vision_delta_w = fusion_input.vision->delta_w();
+		BRCLCPP_INFO(nh_->GetLogger(), "CF4 MARGIN: %.3f, vision_delta_x: %.3f, vision_delta_w: %.3f", MARGIN, vision_delta_x, vision_delta_w);
+		
 		// 收到视觉偏差值
-		deltaY = (-fusion_input.vision->offset_x() - visual_correction->offset_right()) / 1000.0; // 取反
-		deltaR = fusion_input.vision->angle() * M_PI / 180.0;
+		deltaY = (fusion_input.vision->delta_x() - visual_correction->offset_right()) / 1000.0; // 取反
+		deltaR = fusion_input.vision->delta_w() * M_PI / 180.0;
 		deltaY = deltaY - WW_RF * sin(deltaR); // 将视觉反馈偏差,转换到车体Y轴上
 		
-		BRCLCPP_INFO(nh_->GetLogger(), "CF VISION deltaY: %.3fm, deltaR: %.3frad converted to base.Y", deltaY, deltaR);
+		BRCLCPP_INFO(nh_->GetLogger(), "CF4 VISION deltaY: %.3fm, deltaR: %.3frad converted to base.Y", deltaY, deltaR);
 		
 		deltaY = TwistDeltaToCenter(deltaY, deltaR, LL_RF);
-		BRCLCPP_INFO(nh_->GetLogger(), "CF updated deltaY: %.3fm", deltaY);
+		BRCLCPP_INFO(nh_->GetLogger(), "CF4 updated deltaY: %.3fm", deltaY);
 	}
 	else
 	{
@@ -316,8 +339,8 @@ int VisionOdomFusion::compute_fusion(const std::shared_ptr<VisualCorrection> &vi
 	BRCLCPP_INFO(nh_->GetLogger(), "CF subpoint AC: %.3fm, K: %.3fm, AB: %.3fm", AC, K, AB);
 	
 	// 车体当前位置的在AB线上的 投影点C(odomX1,odomY1, curR)
-	double odomX1 = fusion_input.start.X + AC * cos(fusion_input.start.R);
-	double odomY1 = fusion_input.start.Y + AC * sin(fusion_input.start.R);
+	double odomX1 = fusion_input.start.X + AC * (C / AB);
+	double odomY1 = fusion_input.start.Y + AC * (D / AB);
 	BRCLCPP_INFO(nh_->GetLogger(), "CF subpoint odomX1: %.3fm, odomY1: %.3fm", odomX1, odomY1);
 	
 	double odomR = normlizeAngle(fusion_input.start.R + deltaR);
