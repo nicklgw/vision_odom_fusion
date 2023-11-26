@@ -310,6 +310,13 @@ int VisionOdomFusion::compute_fusion(const std::shared_ptr<VisualCorrection> &vi
 		return -1;
 	}
 	
+	if (fusion_input.vision->control_status() != 0)
+	{
+		BRCLCPP_INFO(nh_->GetLogger(), "control_status: %d ERROR. Set deltaY/deltaR as 0.0", fusion_input.vision->control_status());
+		deltaY = 0.0;
+		deltaR = 0.0;
+	}
+	
 	BRCLCPP_INFO(nh_->GetLogger(), "CF ODOM X: %.3fm, Y: %.3fm, R: %.3frad ", 
 		fusion_input.odom->pose().pose().position().x(), 
 		fusion_input.odom->pose().pose().position().y(), 
