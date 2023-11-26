@@ -1,7 +1,16 @@
 cmake_minimum_required(VERSION 3.10)
-project(vision_odom_fusion)
+project(vision_odom_fusion VERSION 1.7)
 
 set(CMAKE_CXX_STANDARD 14)
+
+# DEBIAN_VERSION
+execute_process(COMMAND date "+%F %T%z" OUTPUT_VARIABLE TIMESTAMP OUTPUT_STRIP_TRAILING_WHITESPACE) 
+execute_process(COMMAND date "+%Y%m%d" OUTPUT_VARIABLE YYYYMMDD OUTPUT_STRIP_TRAILING_WHITESPACE) 
+execute_process(COMMAND git log -1 --pretty=%h OUTPUT_VARIABLE COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE) 
+execute_process(COMMAND git rev-parse --abbrev-ref HEAD OUTPUT_VARIABLE BRANCH OUTPUT_STRIP_TRAILING_WHITESPACE)
+
+set(DEBIAN_VERSION ${PROJECT_VERSION}.${YYYYMMDD}-${COMMIT})
+add_definitions(-DDEBIAN_VERSION=\"${DEBIAN_VERSION}\" -DTIMESTAMP=\"${TIMESTAMP}\" -DBRANCH=\"${BRANCH}\")
 
 find_package(Protobuf REQUIRED)
 find_package(brclcpp REQUIRED)

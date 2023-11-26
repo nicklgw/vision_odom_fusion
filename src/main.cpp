@@ -4,6 +4,10 @@
 
 int main(int argc, char *argv[])
 {
+	fprintf(stderr, "=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=\n");
+	fprintf(stderr, "vision_odom_fusion VERSION: %s, TIMESTAMP: %s, BRANCH: %s \n", DEBIAN_VERSION, TIMESTAMP, BRANCH);
+	fprintf(stderr, "=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=\n");
+	
     brclcpp::Init(argc, argv);
 	
 	auto node = brclcpp::CreateNode("vision_odom_fusion");
