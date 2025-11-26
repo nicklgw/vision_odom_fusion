@@ -28,12 +28,12 @@
 #define MAIN_LOOP_RATE_HZ 					(33)
 
 // 左前方相机在车体中心的位置
-#define WW_LF 								(0.355)
-#define LL_LF 								(0.352)
+#define WW_LF 								(0.369)
+#define LL_LF 								(0.365)
 
 // 右前方相机在车体中心的位置
-#define WW_RF 								(0.355)
-#define LL_RF 								(0.352)
+#define WW_RF 								(0.369)
+#define LL_RF 								(0.365)
 
 /*
  * 1.在Web上，打开FollowLine功能开关
